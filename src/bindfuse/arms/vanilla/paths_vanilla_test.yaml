@@ -1,0 +1,9 @@
+# Same dataset, but the TEST manifest with every row on the val side.
+# Use only with +validation_only=true, and only when a run is finished.
+pretrained: /home/nilsbeham/.boltz/boltz2_aff.ckpt
+base_dir: /home/nilsbeham/boltz_finetune/run_003_arch_verify/data/vanilla
+mol_dir: /home/nilsbeham/.boltz/mols
+output_dir: /home/nilsbeham/boltz_finetune/run_003_arch_verify/ckpt_test_eval
+split_file: /home/nilsbeham/boltz_finetune/run_003_arch_verify/data/vanilla/consolidated/test_split.txt
+samples_per_epoch: 16
+manifest_path: /home/nilsbeham/boltz_finetune/run_003_arch_verify/data/vanilla/consolidated/manifest_test.json

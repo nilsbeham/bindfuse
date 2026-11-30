@@ -1,0 +1,37 @@
+defaults:
+  - model: boltz2_affinity   # Architecture, loss weights, optimizer
+  - data: default            # Data pipeline
+  - paths: local             # YOUR PATHS: copy paths/example.yaml → paths/local.yaml
+  - _self_                   # config.yaml
+
+# Experiment identity
+wandb:
+  name: V2-seed43-random-pulled
+  project: Boltz2-ZAP70
+  # entity: biogen
+
+# ── Resolved from paths group ─────────────────────────────────────────────────
+output: ${paths.output_dir}
+pretrained: ${paths.pretrained}
+resume: null
+disable_checkpoint: false
+save_top_k: -1
+matmul_precision: high
+
+# Trainer
+# Tune max_epochs and accumulate_grad_batches per experiment;
+trainer:
+  accelerator: gpu
+  devices: 1
+  num_nodes: 1
+  precision: bf16-mixed
+  gradient_clip_val: 10.0
+  max_epochs: 10
+  accumulate_grad_batches: 16
+  num_sanity_val_steps: 0
+  # Off: the tqdm bar rewrites its line thousands of times and, when stdout is a
+  # log file rather than a terminal, every rewrite is kept -- which buries the
+  # AffinityMonitor output. The monitor prints progress itself.
+  enable_progress_bar: false
+  val_check_interval: 1.0
+  log_every_n_steps: 50

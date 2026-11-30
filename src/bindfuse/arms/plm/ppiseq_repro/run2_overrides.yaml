@@ -1,0 +1,4 @@
+- ckpt=ElnaggarLab/ankh2-ext1
+- architecture=hp
+- convbert_config.enable=false
+- enable_gradient_checkpointing=true

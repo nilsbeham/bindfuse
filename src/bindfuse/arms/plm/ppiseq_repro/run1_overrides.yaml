@@ -1,0 +1,3 @@
+- ckpt=Rostlab/prot_t5_xl_uniref50
+- architecture=pad
+- convbert_config.enable=true

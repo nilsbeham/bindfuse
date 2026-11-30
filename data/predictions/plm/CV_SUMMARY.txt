@@ -1,0 +1,19 @@
+5-FOLD CROSS-VALIDATION -- PPI->FT track, whole canonical pool
+folds are disjoint on 90% receptor clusters, assays, and peptides
+
+  fold       n         r       rho    within   between
+  0        561   +0.4965   +0.5064   -0.0184   +0.4931
+  1        561   +0.2572   +0.2700   -0.2200   +0.4247
+  2        561   +0.7054   +0.6787   -0.0861   +0.3385
+  3        561   +0.5891   +0.6097   +0.0528   +0.5638
+  4        561   +0.3900   +0.3307   +0.0812   +0.4524
+  mean           +0.4877   +0.4791   -0.0381   +0.4545
+  sd              0.1735    0.1756    0.1207    0.0833
+
+  POOLED over all 2805 out-of-fold predictions
+    pearson  +0.5168   95% CI [+0.3702, +0.6310]  (assay-clustered bootstrap)
+    spearman +0.4981
+    within-assay -0.0564   between-assay +0.4589
+
+  The per-fold SD of r is 0.1735. Any single train/test
+  split of this dataset is one draw from that spread.

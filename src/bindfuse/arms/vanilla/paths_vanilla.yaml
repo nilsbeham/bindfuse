@@ -1,0 +1,11 @@
+# VANILLA FINE-TUNING RUN
+#   input = Pose-A trunk embeddings (z) + Pose-B transplanted coordinates
+#   label = 6 - pAff  (log10 affinity in uM, lower = stronger)
+# val and test are FROZEN -- reuse them verbatim for every other branch.
+pretrained: /home/nilsbeham/.boltz/boltz2_aff.ckpt
+base_dir: /home/nilsbeham/boltz_finetune/run_003_arch_verify/data/vanilla
+mol_dir: /home/nilsbeham/.boltz/mols
+output_dir: /home/nilsbeham/boltz_finetune/run_003_arch_verify/ckpt_vanilla
+split_file: /home/nilsbeham/boltz_finetune/run_003_arch_verify/data/vanilla/consolidated/val_split.txt
+samples_per_epoch: 3156
+manifest_path: null

@@ -1,0 +1,674 @@
+{
+  "DCY": {
+    "name": "D-CYSTEINE",
+    "smiles": "C([C@H](C(=O)O)N)S",
+    "formula": "C3 H7 N O2 S",
+    "mol_weight": 121.158,
+    "fetched_at": "2026-08-04"
+  },
+  "DAS": {
+    "name": "D-ASPARTIC ACID",
+    "smiles": "C([C@H](C(=O)O)N)C(=O)O",
+    "formula": "C4 H7 N O4",
+    "mol_weight": 133.103,
+    "fetched_at": "2026-08-04"
+  },
+  "DGL": {
+    "name": "D-GLUTAMIC ACID",
+    "smiles": "C(CC(=O)O)[C@H](C(=O)O)N",
+    "formula": "C5 H9 N O4",
+    "mol_weight": 147.129,
+    "fetched_at": "2026-08-04"
+  },
+  "DTR": {
+    "name": "D-TRYPTOPHAN",
+    "smiles": "c1ccc2c(c1)c(c[nH]2)C[C@H](C(=O)O)N",
+    "formula": "C11 H12 N2 O2",
+    "mol_weight": 204.225,
+    "fetched_at": "2026-08-04"
+  },
+  "DGN": {
+    "name": "D-GLUTAMINE",
+    "smiles": "C(CC(=O)N)[C@H](C(=O)O)N",
+    "formula": "C5 H10 N2 O3",
+    "mol_weight": 146.144,
+    "fetched_at": "2026-08-04"
+  },
+  "DLE": {
+    "name": "D-LEUCINE",
+    "smiles": "CC(C)C[C@H](C(=O)O)N",
+    "formula": "C6 H13 N O2",
+    "mol_weight": 131.173,
+    "fetched_at": "2026-08-04"
+  },
+  "ASJ": {
+    "name": "(3S)-3-AMINO-4-HYDROXYBUTANOIC ACID",
+    "smiles": "C([C@@H](CO)N)C(=O)O",
+    "formula": "C4 H9 N O3",
+    "mol_weight": 119.119,
+    "fetched_at": "2026-08-04"
+  },
+  "ZYJ": {
+    "name": "(4R)-4-({[(1E)-(3,4-DIMETHOXYPHENYL)METHYLIDENE]AMINO}OXY)-L-PROLINE",
+    "smiles": "COc1ccc(cc1OC)/C=N/O[C@@H]2C[C@H](NC2)C(=O)O",
+    "formula": "C14 H18 N2 O5",
+    "mol_weight": 294.303,
+    "fetched_at": "2026-08-04"
+  },
+  "PCA": {
+    "name": "PYROGLUTAMIC ACID",
+    "smiles": "C1CC(=O)N[C@@H]1C(=O)O",
+    "formula": "C5 H7 N O3",
+    "mol_weight": 129.114,
+    "fetched_at": "2026-08-04"
+  },
+  "ALY": {
+    "name": "N(6)-ACETYLLYSINE",
+    "smiles": "CC(=O)NCCCC[C@@H](C(=O)O)N",
+    "formula": "C8 H16 N2 O3",
+    "mol_weight": 188.224,
+    "fetched_at": "2026-08-04"
+  },
+  "48V": {
+    "name": "{[(2R)-2,3-DIAMINO-3-OXOPROPYL]SULFANYL}ACETIC ACID",
+    "smiles": "C([C@@H](C(=O)N)N)SCC(=O)O",
+    "formula": "C5 H10 N2 O3 S",
+    "mol_weight": 178.209,
+    "fetched_at": "2026-08-04"
+  },
+  "2MR": {
+    "name": "N3, N4-DIMETHYLARGININE",
+    "smiles": "CN/C(=N/C)/NCCC[C@@H](C(=O)O)N",
+    "formula": "C8 H18 N4 O2",
+    "mol_weight": 202.254,
+    "fetched_at": "2026-08-04"
+  },
+  "MLY": {
+    "name": "N-DIMETHYL-LYSINE",
+    "smiles": "CN(C)CCCC[C@@H](C(=O)O)N",
+    "formula": "C8 H18 N2 O2",
+    "mol_weight": 174.241,
+    "fetched_at": "2026-08-04"
+  },
+  "85J": {
+    "name": "N-PROPYL-L-GLUTAMINE",
+    "smiles": "CCCNC(=O)CC[C@@H](C(=O)O)N",
+    "formula": "C8 H16 N2 O3",
+    "mol_weight": 188.224,
+    "fetched_at": "2026-08-04"
+  },
+  "85G": {
+    "name": "N-ETHYL-L-GLUTAMINE",
+    "smiles": "CCNC(=O)CC[C@@H](C(=O)O)N",
+    "formula": "C7 H14 N2 O3",
+    "mol_weight": 174.198,
+    "fetched_at": "2026-08-04"
+  },
+  "L2O": {
+    "name": "(2S,3R)-3-AMINO-2-HYDROXY-5-METHYLHEXANOIC ACID",
+    "smiles": "CC(C)C[C@H]([C@@H](C(=O)O)O)N",
+    "formula": "C7 H15 N O3",
+    "mol_weight": 161.199,
+    "fetched_at": "2026-08-04"
+  },
+  "AAR": {
+    "name": "ARGININEAMIDE",
+    "smiles": "C(C[C@@H](C(=O)N)N)CNC(=[NH2+])N",
+    "formula": "C6 H16 N5 O",
+    "mol_weight": 174.224,
+    "fetched_at": "2026-08-04"
+  },
+  "JG3": {
+    "name": "1-[(2S,3S)-3-AMINO-2-HYDROXY-4-PHENYLBUTYL]-L-PROLINE",
+    "smiles": "c1ccc(cc1)C[C@@H]([C@H](C[N@]2CCC[C@H]2C(=O)O)O)N",
+    "formula": "C15 H22 N2 O3",
+    "mol_weight": 278.347,
+    "fetched_at": "2026-08-04"
+  },
+  "VME": {
+    "name": "METHYL L-VALINATE",
+    "smiles": "CC(C)[C@@H](C(=O)OC)N",
+    "formula": "C6 H13 N O2",
+    "mol_weight": 131.173,
+    "fetched_at": "2026-08-04"
+  },
+  "LOV": {
+    "name": "5-AMINO-4-HYDROXY-2-ISOPROPYL-7-METHYL-OCTANOIC ACID",
+    "smiles": "CC(C)C[C@@H]([C@H](C[C@@H](C(C)C)C(=O)O)O)N",
+    "formula": "C12 H25 N O3",
+    "mol_weight": 231.332,
+    "fetched_at": "2026-08-04"
+  },
+  "GZB": {
+    "name": "2-BENZAMIDOETHANOIC ACID",
+    "smiles": "c1ccc(cc1)C(=O)NCC(=O)O",
+    "formula": "C9 H9 N O3",
+    "mol_weight": 179.173,
+    "fetched_at": "2026-08-04"
+  },
+  "XPC": {
+    "name": "(3S,4R)-4-AMINOPYRROLIDINE-3-CARBOXYLIC ACID",
+    "smiles": "C1[C@@H]([C@H](CN1)N)C(=O)O",
+    "formula": "C5 H10 N2 O2",
+    "mol_weight": 130.145,
+    "fetched_at": "2026-08-04"
+  },
+  "XCP": {
+    "name": "(1S,2S)-2-AMINOCYCLOPENTANECARBOXYLIC ACID",
+    "smiles": "C1C[C@@H]([C@H](C1)N)C(=O)O",
+    "formula": "C6 H11 N O2",
+    "mol_weight": 129.157,
+    "fetched_at": "2026-08-04"
+  },
+  "DAR": {
+    "name": "D-ARGININE",
+    "smiles": "C(C[C@H](C(=O)O)N)CNC(=[NH2+])N",
+    "formula": "C6 H15 N4 O2",
+    "mol_weight": 175.209,
+    "fetched_at": "2026-08-04"
+  },
+  "9AT": {
+    "name": "(2S,3R)-2-AMINO-3-HYDROXY-BUTANAMIDE",
+    "smiles": "C[C@H]([C@@H](C(=O)N)N)O",
+    "formula": "C4 H10 N2 O2",
+    "mol_weight": 118.134,
+    "fetched_at": "2026-08-04"
+  },
+  "GHP": {
+    "name": "(2R)-AMINO(4-HYDROXYPHENYL)ETHANOIC ACID",
+    "smiles": "c1cc(ccc1[C@H](C(=O)O)N)O",
+    "formula": "C8 H9 N O3",
+    "mol_weight": 167.162,
+    "fetched_at": "2026-08-04"
+  },
+  "HTY": {
+    "name": "(BETAR)-BETA-HYDROXY-D-TYROSINE",
+    "smiles": "c1cc(ccc1[C@H]([C@H](C(=O)O)N)O)O",
+    "formula": "C9 H11 N O4",
+    "mol_weight": 197.188,
+    "fetched_at": "2026-08-04"
+  },
+  "MP4": {
+    "name": "(2S)-AMINO(3,5-DIHYDROXY-4-METHYLPHENYL)ETHANOIC ACID",
+    "smiles": "Cc1c(cc(cc1O)[C@@H](C(=O)O)N)O",
+    "formula": "C9 H11 N O4",
+    "mol_weight": 197.188,
+    "fetched_at": "2026-08-04"
+  },
+  "MDF": {
+    "name": "META, META'-DI-HYDROXY-PHENYLALANINE",
+    "smiles": "COC(=O)[C@H](c1cc(cc(c1)O)O)N",
+    "formula": "C9 H11 N O4",
+    "mol_weight": 197.188,
+    "fetched_at": "2026-08-04"
+  },
+  "AR7": {
+    "name": "AMINO{[(4S)-4-AMINO-5,5-DIHYDROXYPENTYL]AMINO}METHANIMINIUM",
+    "smiles": "C(C[C@@H](C(O)O)N)CNC(=[NH2+])N",
+    "formula": "C6 H17 N4 O2",
+    "mol_weight": 177.225,
+    "fetched_at": "2026-08-04"
+  },
+  "FC0": {
+    "name": "N-CARBOXY-L-PHENYLALANINE",
+    "smiles": "c1ccc(cc1)C[C@@H](C(=O)O)NC(=O)O",
+    "formula": "C10 H11 N O4",
+    "mol_weight": 209.199,
+    "fetched_at": "2026-08-04"
+  },
+  "RGL": {
+    "name": "ARGINAL",
+    "smiles": "C(C[C@@H](C=O)N)CNC(=[NH2+])N",
+    "formula": "C6 H15 N4 O",
+    "mol_weight": 159.209,
+    "fetched_at": "2026-08-04"
+  },
+  "TBG": {
+    "name": "3-METHYL-L-VALINE",
+    "smiles": "CC(C)(C)[C@@H](C(=O)O)N",
+    "formula": "C6 H13 N O2",
+    "mol_weight": 131.173,
+    "fetched_at": "2026-08-04"
+  },
+  "0XL": {
+    "name": "2-AMINO-2-ETHYLBUTANOIC ACID",
+    "smiles": "CCC(CC)(C(=O)O)N",
+    "formula": "C6 H13 N O2",
+    "mol_weight": 131.173,
+    "fetched_at": "2026-08-04"
+  },
+  "AC5": {
+    "name": "1-AMINOCYCLOPENTANECARBOXYLIC ACID",
+    "smiles": "C1CCC(C1)(C(=O)O)N",
+    "formula": "C6 H11 N O2",
+    "mol_weight": 129.157,
+    "fetched_at": "2026-08-04"
+  },
+  "1AC": {
+    "name": "1-AMINOCYCLOPROPANECARBOXYLIC ACID",
+    "smiles": "C1CC1(C(=O)O)N",
+    "formula": "C4 H7 N O2",
+    "mol_weight": 101.104,
+    "fetched_at": "2026-08-04"
+  },
+  "192": {
+    "name": "1-AMINOCYCLOBUTANECARBOXLIC ACID",
+    "smiles": "C1CC(C1)(C(=O)O)N",
+    "formula": "C5 H9 N O2",
+    "mol_weight": 115.13,
+    "fetched_at": "2026-08-04"
+  },
+  "02K": {
+    "name": "1-AMINOCYCLOHEXANECARBOXYLIC ACID",
+    "smiles": "C1CCC(CC1)(C(=O)O)N",
+    "formula": "C7 H13 N O2",
+    "mol_weight": 143.184,
+    "fetched_at": "2026-08-04"
+  },
+  "03E": {
+    "name": "1-AMINOCYCLOHEPTANECARBOXYLIC ACID",
+    "smiles": "C1CCCC(CC1)(C(=O)O)N",
+    "formula": "C8 H15 N O2",
+    "mol_weight": 157.21,
+    "fetched_at": "2026-08-04"
+  },
+  "OAR": {
+    "name": "N-(4-AMINO-5-HYDROXY-PENTYL)-GUANIDINE",
+    "smiles": "[H]/N=C(/N)\\NCCC[C@@H](CO)N",
+    "formula": "C6 H16 N4 O",
+    "mol_weight": 160.217,
+    "fetched_at": "2026-08-04"
+  },
+  "ASA": {
+    "name": "ASPARTIC ALDEHYDE",
+    "smiles": "C([C@@H](C=O)N)C(=O)O",
+    "formula": "C4 H7 N O3",
+    "mol_weight": 117.103,
+    "fetched_at": "2026-08-04"
+  },
+  "OIC": {
+    "name": "OCTAHYDROINDOLE-2-CARBOXYLIC ACID",
+    "smiles": "C1CC[C@H]2[C@@H](C1)C[C@H](N2)C(=O)O",
+    "formula": "C9 H15 N O2",
+    "mol_weight": 169.221,
+    "fetched_at": "2026-08-04"
+  },
+  "1MH": {
+    "name": "3-PYRIDIN-3-YL-L-ALANINE",
+    "smiles": "c1cc(cnc1)C[C@@H](C(=O)O)N",
+    "formula": "C8 H10 N2 O2",
+    "mol_weight": 166.177,
+    "fetched_at": "2026-08-04"
+  },
+  "B3L": {
+    "name": "(3S)-3-AMINO-5-METHYLHEXANOIC ACID",
+    "smiles": "CC(C)C[C@@H](CC(=O)O)N",
+    "formula": "C7 H15 N O2",
+    "mol_weight": 145.2,
+    "fetched_at": "2026-08-04"
+  },
+  "HLX": {
+    "name": "5-METHYL-L-NORLEUCINE",
+    "smiles": "CC(C)CC[C@@H](C(=O)O)N",
+    "formula": "C7 H15 N O2",
+    "mol_weight": 145.199,
+    "fetched_at": "2026-08-04"
+  },
+  "1U8": {
+    "name": "(3S)-3-AMINO-5-[(2,6-DIMETHYLBENZOYL)OXY]-4-OXOPENTANOIC ACID",
+    "smiles": "Cc1cccc(c1C(=O)OCC(=O)[C@H](CC(=O)O)N)C",
+    "formula": "C14 H17 N O5",
+    "mol_weight": 279.288,
+    "fetched_at": "2026-08-04"
+  },
+  "STA": {
+    "name": "STATINE",
+    "smiles": "CC(C)C[C@@H]([C@H](CC(=O)O)O)N",
+    "formula": "C8 H17 N O3",
+    "mol_weight": 175.225,
+    "fetched_at": "2026-08-04"
+  },
+  "N7P": {
+    "name": "1-ACETYL-L-PROLINE",
+    "smiles": "CC(=O)N1CCC[C@H]1C(=O)O",
+    "formula": "C7 H11 N O3",
+    "mol_weight": 157.167,
+    "fetched_at": "2026-08-04"
+  },
+  "M3L": {
+    "name": "N-TRIMETHYLLYSINE",
+    "smiles": "C[N+](C)(C)CCCC[C@@H](C(=O)O)N",
+    "formula": "C9 H21 N2 O2",
+    "mol_weight": 189.275,
+    "fetched_at": "2026-08-04"
+  },
+  "DA2": {
+    "name": "NG,NG-DIMETHYL-L-ARGININE",
+    "smiles": "[H]/N=C(/NCCC[C@@H](C(=O)O)N)\\N(C)C",
+    "formula": "C8 H18 N4 O2",
+    "mol_weight": 202.254,
+    "fetched_at": "2026-08-04"
+  },
+  "XYC": {
+    "name": "(2~{S})-2-AZANYL-3-CYCLOPENTYL-PROPANOIC ACID",
+    "smiles": "C1CCC(C1)C[C@@H](C(=O)O)N",
+    "formula": "C8 H15 N O2",
+    "mol_weight": 157.21,
+    "fetched_at": "2026-08-04"
+  },
+  "B2V": {
+    "name": "VALINE BORONIC ACID",
+    "smiles": "B([C@H](C(C)C)N)(O)O",
+    "formula": "C4 H12 B N O2",
+    "mol_weight": 116.955,
+    "fetched_at": "2026-08-04"
+  },
+  "AIB": {
+    "name": "ALPHA-AMINOISOBUTYRIC ACID",
+    "smiles": "CC(C)(C(=O)O)N",
+    "formula": "C4 H9 N O2",
+    "mol_weight": 103.12,
+    "fetched_at": "2026-08-04"
+  },
+  "SAC": {
+    "name": "N-ACETYL-SERINE",
+    "smiles": "CC(=O)N[C@@H](CO)C(=O)O",
+    "formula": "C5 H9 N O4",
+    "mol_weight": 147.129,
+    "fetched_at": "2026-08-04"
+  },
+  "SRZ": {
+    "name": "PROPOXY-L-SERINE",
+    "smiles": "C(CO)COC[C@@H](C(=O)O)N",
+    "formula": "C6 H13 N O4",
+    "mol_weight": 163.172,
+    "fetched_at": "2026-08-04"
+  },
+  "01W": {
+    "name": "(2S)-2-AMMONIO-4-[(2,4-DINITROPHENYL)AMINO]BUTANOATE",
+    "smiles": "c1cc(c(cc1[N+](=O)[O-])[N+](=O)[O-])NCC[C@@H](C(=O)O)N",
+    "formula": "C10 H12 N4 O6",
+    "mol_weight": 284.225,
+    "fetched_at": "2026-08-04"
+  },
+  "DBU": {
+    "name": "(2Z)-2-AMINOBUT-2-ENOIC ACID",
+    "smiles": "C\\C=C(\\C(=O)O)/N",
+    "formula": "C4 H7 N O2",
+    "mol_weight": 101.104,
+    "fetched_at": "2026-08-04"
+  },
+  "GLJ": {
+    "name": "5,5-DIHYDROXY-L-NORVALINE",
+    "smiles": "C(CC(O)O)[C@@H](C(=O)O)N",
+    "formula": "C5 H11 N O4",
+    "mol_weight": 149.145,
+    "fetched_at": "2026-08-04"
+  },
+  "TYJ": {
+    "name": "2,5-DIHYDROXY-N-METHYL-L-TYROSINE",
+    "smiles": "CN[C@@H](Cc1cc(c(cc1O)O)O)C(=O)O",
+    "formula": "C10 H13 N O5",
+    "mol_weight": 227.214,
+    "fetched_at": "2026-08-04"
+  },
+  "1OL": {
+    "name": "(2R,4S,5S)-5-AMINO-4-HYDROXY-2,7-DIMETHYLOCTANOIC ACID",
+    "smiles": "C[C@H](C[C@@H]([C@H](CC(C)C)N)O)C(=O)O",
+    "formula": "C10 H21 N O3",
+    "mol_weight": 203.279,
+    "fetched_at": "2026-08-04"
+  },
+  "PM3": {
+    "name": "2-AMINO-3-(4-PHOSPHONOMETHYL-PHENYL)-PROPIONIC ACID",
+    "smiles": "c1cc(ccc1C[C@@H](C(=O)O)N)CP(=O)(O)O",
+    "formula": "C10 H14 N O5 P",
+    "mol_weight": 259.196,
+    "fetched_at": "2026-08-04"
+  },
+  "GZJ": {
+    "name": "(2S)-2-(ACETYLAMINO)BUTANOIC ACID",
+    "smiles": "CC[C@@H](C(=O)O)NC(=O)C",
+    "formula": "C6 H11 N O3",
+    "mol_weight": 145.156,
+    "fetched_at": "2026-08-04"
+  },
+  "IAS": {
+    "name": "BETA-L-ASPARTIC ACID",
+    "smiles": "C([C@@H](C(=O)O)N)C(=O)O",
+    "formula": "C4 H7 N O4",
+    "mol_weight": 133.103,
+    "fetched_at": "2026-08-04"
+  },
+  "BTK": {
+    "name": "N~6~-BUTANOYL-L-LYSINE",
+    "smiles": "CCCC(=O)NCCCC[C@@H](C(=O)O)N",
+    "formula": "C10 H20 N2 O3",
+    "mol_weight": 216.277,
+    "fetched_at": "2026-08-04"
+  },
+  "KCR": {
+    "name": "N-6-CROTONYL-L-LYSINE",
+    "smiles": "C/C=C/C(=O)NCCCC[C@@H](C(=O)O)N",
+    "formula": "C10 H18 N2 O3",
+    "mol_weight": 214.262,
+    "fetched_at": "2026-08-04"
+  },
+  "2KP": {
+    "name": "N~6~-(4-BROMOBENZOYL)-L-LYSINE",
+    "smiles": "c1cc(ccc1C(=O)NCCCC[C@@H](C(=O)O)N)Br",
+    "formula": "C13 H17 Br N2 O3",
+    "mol_weight": 329.19,
+    "fetched_at": "2026-08-04"
+  },
+  "2KK": {
+    "name": "N~6~-(4-FLUOROBENZOYL)-L-LYSINE",
+    "smiles": "c1cc(ccc1C(=O)NCCCC[C@@H](C(=O)O)N)F",
+    "formula": "C13 H17 F N2 O3",
+    "mol_weight": 268.284,
+    "fetched_at": "2026-08-04"
+  },
+  "FAK": {
+    "name": "N~6~-(TRIFLUOROACETYL)-L-LYSINE",
+    "smiles": "C(CCNC(=O)C(F)(F)F)C[C@@H](C(=O)O)N",
+    "formula": "C8 H13 F3 N2 O3",
+    "mol_weight": 242.196,
+    "fetched_at": "2026-08-04"
+  },
+  "FTY": {
+    "name": "DEOXY-DIFLUOROMETHELENE-PHOSPHOTYROSINE",
+    "smiles": "c1cc(ccc1C[C@@H](C(=O)O)N)C(F)(F)P(=O)(O)O",
+    "formula": "C10 H12 F2 N O5 P",
+    "mol_weight": 295.177,
+    "fetched_at": "2026-08-04"
+  },
+  "TYS": {
+    "name": "O-SULFO-L-TYROSINE",
+    "smiles": "c1cc(ccc1C[C@@H](C(=O)O)N)OS(=O)(=O)O",
+    "formula": "C9 H11 N O6 S",
+    "mol_weight": 261.252,
+    "fetched_at": "2026-08-04"
+  },
+  "MLZ": {
+    "name": "N-METHYL-LYSINE",
+    "smiles": "CNCCCC[C@@H](C(=O)O)N",
+    "formula": "C7 H16 N2 O2",
+    "mol_weight": 160.214,
+    "fetched_at": "2026-08-04"
+  },
+  "LPH": {
+    "name": "L-PROPARGYLGLYCINE",
+    "smiles": "C#CC[C@@H](C(=O)O)N",
+    "formula": "C5 H7 N O2",
+    "mol_weight": 113.115,
+    "fetched_at": "2026-08-04"
+  },
+  "VLM": {
+    "name": "VALINYLAMINE",
+    "smiles": "CC(C)[C@@H](C(=O)N)N",
+    "formula": "C5 H12 N2 O",
+    "mol_weight": 116.162,
+    "fetched_at": "2026-08-04"
+  },
+  "FRD": {
+    "name": "1-PHENYL-2-AMINOPROPANE",
+    "smiles": "C[C@H](Cc1ccccc1)N",
+    "formula": "C9 H13 N",
+    "mol_weight": 135.206,
+    "fetched_at": "2026-08-04"
+  },
+  "DSG": {
+    "name": "D-ASPARAGINE",
+    "smiles": "C([C@H](C(=O)O)N)C(=O)N",
+    "formula": "C4 H8 N2 O3",
+    "mol_weight": 132.118,
+    "fetched_at": "2026-08-04"
+  },
+  "TDF": {
+    "name": "4-(TRIFLUOROMETHYL)-D-PHENYLALANINE",
+    "smiles": "c1cc(ccc1C[C@H](C(=O)O)N)C(F)(F)F",
+    "formula": "C10 H10 F3 N O2",
+    "mol_weight": 233.187,
+    "fetched_at": "2026-08-04"
+  },
+  "81S": {
+    "name": "(4S)-4,5-DISULFANYL-L-NORVALINE",
+    "smiles": "C([C@@H](CS)S)[C@@H](C(=O)O)N",
+    "formula": "C5 H11 N O2 S2",
+    "mol_weight": 181.276,
+    "fetched_at": "2026-08-04"
+  },
+  "23P": {
+    "name": "3-(PROPANOYLAMINO)-L-ALANINE",
+    "smiles": "CCC(=O)NC[C@@H](C(=O)O)N",
+    "formula": "C6 H12 N2 O3",
+    "mol_weight": 160.171,
+    "fetched_at": "2026-08-04"
+  },
+  "823": {
+    "name": "N,N-BIS(3-SULFANYLPROPYL)-L-ASPARAGINE",
+    "smiles": "C(CN(CCCS)C(=O)C[C@@H](C(=O)O)N)CS",
+    "formula": "C10 H20 N2 O3 S2",
+    "mol_weight": 280.407,
+    "fetched_at": "2026-08-04"
+  },
+  "DIV": {
+    "name": "D-ISOVALINE",
+    "smiles": "CC[C@](C)(C(=O)O)N",
+    "formula": "C5 H11 N O2",
+    "mol_weight": 117.146,
+    "fetched_at": "2026-08-04"
+  },
+  "SET": {
+    "name": "AMINOSERINE",
+    "smiles": "C([C@@H](C(=O)N)N)O",
+    "formula": "C3 H8 N2 O2",
+    "mol_weight": 104.108,
+    "fetched_at": "2026-08-04"
+  },
+  "DBB": {
+    "name": "D-ALPHA-AMINOBUTYRIC ACID",
+    "smiles": "CC[C@H](C(=O)O)N",
+    "formula": "C4 H9 N O2",
+    "mol_weight": 103.12,
+    "fetched_at": "2026-08-04"
+  },
+  "PRK": {
+    "name": "N~6~-PROPANOYL-L-LYSINE",
+    "smiles": "CCC(=O)NCCCC[C@@H](C(=O)O)N",
+    "formula": "C9 H18 N2 O3",
+    "mol_weight": 202.251,
+    "fetched_at": "2026-08-04"
+  },
+  "U3X": {
+    "name": "4-[(CYCLOHEXYLMETHYL)AMINO]-L-PHENYLALANINE",
+    "smiles": "c1cc(ccc1C[C@@H](C(=O)O)N)NCC2CCCCC2",
+    "formula": "C16 H24 N2 O2",
+    "mol_weight": 276.374,
+    "fetched_at": "2026-08-04"
+  },
+  "U2X": {
+    "name": "O-(CYCLOHEXYLMETHYL)-L-TYROSINE",
+    "smiles": "c1cc(ccc1C[C@@H](C(=O)O)N)OCC2CCCCC2",
+    "formula": "C16 H23 N O3",
+    "mol_weight": 277.359,
+    "fetched_at": "2026-08-04"
+  },
+  "1OP": {
+    "name": "O-(5-HYDROXYPENTYL)-L-TYROSINE",
+    "smiles": "c1cc(ccc1C[C@@H](C(=O)O)N)OCCCCCO",
+    "formula": "C14 H21 N O4",
+    "mol_weight": 267.321,
+    "fetched_at": "2026-08-04"
+  },
+  "ECC": {
+    "name": "(4S)-4-AMINO-5-HYDROXYPENTANAMIDE",
+    "smiles": "C(CC(=O)N)[C@@H](CO)N",
+    "formula": "C5 H12 N2 O2",
+    "mol_weight": 132.161,
+    "fetched_at": "2026-08-04"
+  },
+  "OMZ": {
+    "name": "(BETAR)-3-CHLORO-BETA-HYDROXY-D-TYROSINE",
+    "smiles": "c1cc(c(cc1[C@H]([C@H](C(=O)O)N)O)Cl)O",
+    "formula": "C9 H10 Cl N O4",
+    "mol_weight": 231.633,
+    "fetched_at": "2026-08-04"
+  },
+  "HCL": {
+    "name": "(2S)-2-AZANYL-2-[2-CHLORANYL-3,5-BIS(OXIDANYL)PHENYL]ETHANOIC ACID",
+    "smiles": "c1c(cc(c(c1[C@@H](C(=O)O)N)Cl)O)O",
+    "formula": "C8 H8 Cl N O4",
+    "mol_weight": 217.606,
+    "fetched_at": "2026-08-04"
+  },
+  "HG7": {
+    "name": "(2S)-2-AZANYL-N-[3-(DIMETHYLAMINO)PROPYL]-2-(3-HYDROXYPHENYL)ETHANAMIDE",
+    "smiles": "CN(C)CCCNC(=O)[C@H](c1cccc(c1)O)N",
+    "formula": "C13 H21 N3 O2",
+    "mol_weight": 251.325,
+    "fetched_at": "2026-08-04"
+  },
+  "HSV": {
+    "name": "L-HISTIDINAL",
+    "smiles": "c1c([nH+]c[nH]1)C[C@@H](C=O)N",
+    "formula": "C6 H10 N3 O",
+    "mol_weight": 140.163,
+    "fetched_at": "2026-08-04"
+  },
+  "DVA": {
+    "name": "D-VALINE",
+    "smiles": "CC(C)[C@H](C(=O)O)N",
+    "formula": "C5 H11 N O2",
+    "mol_weight": 117.146,
+    "fetched_at": "2026-08-04"
+  },
+  "DHI": {
+    "name": "D-HISTIDINE",
+    "smiles": "c1c([nH+]c[nH]1)C[C@H](C(=O)O)N",
+    "formula": "C6 H10 N3 O2",
+    "mol_weight": 156.162,
+    "fetched_at": "2026-08-04"
+  },
+  "UNK": {
+    "name": "UNKNOWN",
+    "smiles": "CC[C@@H](C(=O)O)N",
+    "formula": "C4 H9 N O2",
+    "mol_weight": 103.12,
+    "fetched_at": "2026-08-04"
+  },
+  "LYZ": {
+    "name": "5-HYDROXYLYSINE",
+    "smiles": "C(C[C@@H](C(=O)O)N)[C@H](CN)O",
+    "formula": "C6 H14 N2 O3",
+    "mol_weight": 162.187,
+    "fetched_at": "2026-08-04"
+  },
+  "THC": {
+    "name": "N-METHYLCARBONYLTHREONINE",
+    "smiles": "C[C@H]([C@@H](C(=O)O)NC(=O)C)O",
+    "formula": "C6 H11 N O4",
+    "mol_weight": 161.156,
+    "fetched_at": "2026-08-04"
+  }
+}

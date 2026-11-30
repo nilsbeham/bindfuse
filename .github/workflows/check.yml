@@ -1,0 +1,20 @@
+name: thesis numbers
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: data/splits/dataset.csv is exactly what its builder produces
+        run: |
+          python tools/build_dataset_table.py
+          git diff --exit-code -- data/splits/dataset.csv
+      - name: Reproduce every checkable value in the thesis
+        run: python reproduce/check_thesis.py

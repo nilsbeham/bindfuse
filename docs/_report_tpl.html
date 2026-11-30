@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Boltz-2 residue arm: held-out test results</title>
+<style>
+ body{font:14px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+      margin:0;padding:32px 40px;color:#1a1a1a;background:#fff;max-width:1400px}
+ h1{font-size:24px;margin:0 0 4px} h2{font-size:17px;margin:34px 0 10px;
+   border-bottom:2px solid #e3e3e3;padding-bottom:5px} h3{font-size:14px;margin:20px 0 6px}
+ .sub{color:#666;margin:0 0 24px;font-size:13px}
+ table{border-collapse:collapse;font-size:13px;margin:10px 0}
+ th,td{padding:4px 9px;border-bottom:1px solid #ebebeb;text-align:right}
+ th{background:#f6f6f6;font-weight:600;position:sticky;top:0}
+ td:first-child,th:first-child{text-align:left}
+ .n{font-variant-numeric:tabular-nums}
+ .id,.seq,.doi{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left}
+ .seq{font-size:12px;letter-spacing:.3px} .doi{font-size:11px;color:#777}
+ .big{background:#fff6f6}
+ .key{background:#f7f9fc;border-left:3px solid #4a7fc1;padding:12px 16px;margin:14px 0}
+ .warn{background:#fffaf0;border-left:3px solid #d9962a;padding:12px 16px;margin:14px 0}
+ code{background:#f3f3f3;padding:1px 5px;border-radius:3px;font-size:12px}
+ .scroll{max-height:760px;overflow:auto;border:1px solid #e0e0e0;border-radius:4px}
+ .hl{font-weight:600} .note{font-size:13px;color:#555}
+ ul{margin:8px 0 8px 20px;padding:0} li{margin:4px 0}
+</style>
+<h1>Boltz-2 residue arm: held-out test results</h1>
+<p class=sub>683 complexes, trex v2 test half. Scored 2026-08-27 on bronto.
+Run <code>res20260824_153242</code>. Test set previously unspent.</p>
+
+<div class=key>
+<span class=hl>Headline.</span> Fine-tuning produced real held-out predictive ability
+<span class=hl>across targets</span>: epoch 13 reaches overall r = <span class=hl>+0.431</span>
+(95% CI [+0.318, +0.538], assay-clustered bootstrap), clear of both pre-fine-tuning baselines.
+Within-assay ranking, the quantity the pairwise loss optimises, is
+<span class=hl>not measurable on this split</span>: within_r = +0.035, CI [-0.069, +0.142].
+</div>
+
+<h2>1. Model comparison</h2>
+<h3>All 683 test rows</h3>
+<table>
+<tr><th>model</th><th>r</th><th>rho</th><th>within</th><th>between</th><th>size-ctrl</th>
+    <th>MAE</th><th>RMSE</th><th>R2</th><th>pairs</th><th>spread</th></tr>
+<tr><td>stock Boltz-2</td><td>+0.0587</td><td>+0.0512</td><td>+0.0258</td><td>+0.0864</td><td>+0.0652</td><td>1.3758</td><td>1.7152</td><td>-0.1534</td><td>49.9%</td><td>0.3849</td></tr>
+<tr><td>shrink-init (no FT)</td><td>+0.0993</td><td>+0.0484</td><td>+0.0182</td><td>+0.1812</td><td>-0.0693</td><td>1.3428</td><td>1.6186</td><td>-0.0272</td><td>51.0%</td><td>0.0007</td></tr>
+<tr><td>epoch 13 (best val r)</td><td>+0.4311</td><td>+0.4137</td><td>+0.0350</td><td>+0.4854</td><td>+0.3931</td><td>1.2397</td><td>1.5037</td><td>+0.1135</td><td>50.8%</td><td>0.6142</td></tr>
+<tr><td>epoch 50 (final)</td><td>+0.3591</td><td>+0.3397</td><td>+0.0131</td><td>+0.4364</td><td>+0.3207</td><td>1.2643</td><td>1.5222</td><td>+0.0915</td><td>49.0%</td><td>0.5427</td></tr>
+</table>
+
+<h3>613 rows: receptor clusters shared with validation removed</h3>
+<table>
+<tr><th>model</th><th>r</th><th>rho</th><th>within</th><th>between</th><th>size-ctrl</th>
+    <th>MAE</th><th>RMSE</th><th>R2</th><th>pairs</th><th>spread</th></tr>
+<tr><td>stock Boltz-2</td><td>+0.0636</td><td>+0.0514</td><td>+0.0131</td><td>+0.1056</td><td>+0.0743</td><td>1.3929</td><td>1.7384</td><td>-0.1788</td><td>49.9%</td><td>0.3880</td></tr>
+<tr><td>shrink-init (no FT)</td><td>+0.1062</td><td>+0.0457</td><td>+0.0050</td><td>+0.2040</td><td>-0.0699</td><td>1.3589</td><td>1.6370</td><td>-0.0453</td><td>50.8%</td><td>0.0007</td></tr>
+<tr><td>epoch 13 (best val r)</td><td>+0.4298</td><td>+0.4106</td><td>+0.0104</td><td>+0.4847</td><td>+0.3886</td><td>1.2371</td><td>1.4958</td><td>+0.1273</td><td>50.7%</td><td>0.6001</td></tr>
+<tr><td>epoch 50 (final)</td><td>+0.3634</td><td>+0.3395</td><td>-0.0144</td><td>+0.4457</td><td>+0.3226</td><td>1.2602</td><td>1.5153</td><td>+0.1043</td><td>48.7%</td><td>0.5283</td></tr>
+</table>
+<p class=note>70 of 683 rows share a &ge;90% receptor cluster with a validation row.
+train&harr;test leakage is <span class=hl>0</span>, so neither view is contaminated by training data.
+Filtering moves r by at most ~0.007 for any arm, so the cluster overlap does not drive the
+result.</p>
+
+<h2>2. Confidence intervals (assay-clustered bootstrap, 4000 resamples)</h2>
+<p class=note>Resampling <em>assays</em>, not rows: predictions within one assay are not independent,
+so a row-level interval would be far too narrow.</p>
+<table>
+<tr><th>model</th><th>overall r</th><th>95% CI</th><th>within_r</th><th>95% CI</th></tr>
+<tr><td>stock</td><td>+0.059</td><td>[-0.158, +0.274]</td><td>+0.026</td><td>[-0.061, +0.122]</td></tr>
+<tr><td>shrink-init</td><td>+0.099</td><td>[-0.082, +0.294]</td><td>n/a</td><td>n/a</td></tr>
+<tr><td>epoch 13</td><td>+0.431</td><td>[+0.318, +0.538]</td><td>+0.035</td><td>[-0.069, +0.142]</td></tr>
+<tr><td>epoch 50</td><td>+0.359</td><td>[+0.236, +0.479]</td><td>+0.013</td><td>[-0.072, +0.098]</td></tr>
+</table>
+<p class=note>between_r, epoch 13: +0.476 [+0.387, +0.559]. stock: +0.084 [-0.036, +0.200].
+Epoch 13's overall-r interval excludes zero and both baselines.</p>
+
+<div class=warn>
+<span class=hl>Do not quote the shrink-init correlation.</span> Its r (+0.099) exceeds stock (+0.059)
+while its prediction <em>spread is 0.0007</em>, a constant predictor to four decimals. Its MAE is
+also lower than stock's, which follows from predicting close to the mean rather than from
+predictive ability. Its size-controlled r goes <em>negative</em> (-0.069), unique among the four
+arms. This is an artefact rather than a baseline floor.
+</div>
+
+<h2>3. Why within-assay correlation is ~0</h2>
+<p>Two structural causes, neither a property of the model.</p>
+<h3>a. There is very little within-series variance to predict</h3>
+<table>
+<tr><th>quantity (test half)</th><th>value</th></tr>
+<tr><td>between-assay share of label variance</td><td>83.2%</td></tr>
+<tr><td>within-assay share</td><td>16.8%</td></tr>
+<tr><td>median within-assay label range</td><td>0.76 log units</td></tr>
+<tr><td>full test label range</td><td>7.59 log units</td></tr>
+<tr><td>median within-assay SD, predictions / targets</td><td>0.228 / 0.349</td></tr>
+</table>
+<p class=note>26% of test assays span &lt;0.3 log units, 38% span &lt;0.5. No noise estimate exists for
+this dataset (no replicates, no per-assay error bars), so the median 0.76 should <em>not</em> be
+described as "within measurement error" without one.</p>
+
+<h3>b. The split sent the high-spread assays to training</h3>
+<table>
+<tr><th>split</th><th>rows</th><th>%rows in assays&ge;10</th><th>median assay size</th>
+    <th>median within-assay range</th><th>median SD</th><th>within-variance</th></tr>
+<tr><td>train</td><td>3234</td><td>60.9%</td><td>3</td><td>1.78</td><td>0.710</td><td>49.1%</td></tr>
+<tr><td>val</td><td>997</td><td>21.7%</td><td>2</td><td>0.72</td><td>0.309</td><td>15.2%</td></tr>
+<tr><td>test</td><td>681</td><td>32.3%</td><td>2</td><td>0.76</td><td>0.349</td><td>16.8%</td></tr>
+</table>
+<p>All ten largest training assays have <span class=hl>zero</span> rows in val and test: the split is by
+receptor cluster and an assay studies one receptor, so assays never straddle the boundary. The model
+<span class=hl>trains</span> where 49% of label variance is within-assay and is
+<span class=hl>evaluated</span> where ~16% is.</p>
+<p class=note>Per-assay r for the 8 test assays with n&ge;13: mean -0.054 &plusmn; 0.249 (95%), includes zero.
+Scatter (sd 0.36) matches pure-noise SE(r) &asymp; 1/&radic;(n-3) at these sizes. The equivalent val
+figure, +0.038 &plusmn; 0.235, is equally uninformative: val does not contradict test; both are silent.</p>
+<div class=key>
+The eval splits are close to structurally incapable of measuring the ranking objective, however good the
+model is. Report within_r &asymp; 0 as a property of the split, not of the model.
+<br><br><span class=hl>Fix for any future split:</span> stratify on within-assay label spread, not
+receptor cluster alone, and deliberately retain some high-spread assays in val/test.
+</div>
+
+<h2>4. Per-complex results: all 683</h2>
+<p class=note>All values in log units. <code>L</code>=yes marks the 70 rows whose receptor cluster also
+appears in validation. Rows shaded where |epoch-13 error| &gt; 2 log units.
+<span class=hl>X</span> in a peptide sequence is a non-standard residue with no one-letter code
+(<span class=hl>237 of 683 peptides, 34.7%</span>); series such as the collagen-like
+<code>PXGPXGP&hellip;</code> peptides differ at exactly those masked positions, so the sequences shown here
+do not uniquely distinguish them. The model received the true residues; faithful 3-letter identities live
+in the structure NPZs.</p>
+<div class=scroll>
+<table>
+<tr><th>sample_id</th><th>recL</th><th>pepL</th><th>meas</th><th>L</th><th>target</th>
+    <th>stock</th><th>shrink</th><th>ep13</th><th>ep50</th><th>peptide_seq</th><th>assay</th></tr>
+@@ROWS@@
+</table>
+</div>
+
+<h2>5. Provenance</h2>
+<ul>
+<li>Checkpoints: <code>ckpt_residue/boltz2-affinity-residue/res20260824_153242/checkpoints/epoch={12,49}-*.ckpt</code></li>
+<li>Scored with <code>./run_test_v2.sh</code>: <code>trainer.validate()</code>, no training, no checkpoints
+written. Loaded via <code>resume=</code> so EMA shadow weights are restored (verified:
+<code>LOADING CHECKPOINT RUNNING</code> in the logs), matching how the training-time metrics were computed.</li>
+<li>Tables regenerate with <code>env/bin/python harness/tools/summarise_test.py</code></li>
+<li>Machine-readable companion <code>per_complex_test.csv</code>: full-precision predictions, per-model
+errors, MW, assay confidence, and receptor sequences.</li>
+<li>No name, PDB ID or UniProt accession exists anywhere in the manifest; complexes are identified by
+hash, assay DOI and sequence.</li>
+<li>Training-set predictions were never dumped; only val and test exist.</li>
+</ul>

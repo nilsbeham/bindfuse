@@ -1,0 +1,29 @@
+# RESIDUE ARM, v2 TEST HALF -- scoring only, never train with this.
+# Use: ./run_residue.sh keep paths=residue_test_v2 +validation_only=true disable_checkpoint=true
+#   input  = Pose-B trunk pair representation (z), residue-tokenised
+#   coords = Pose-B predicted coordinates (same run that produced z)
+#   label  = 6 - pAff  (log10 affinity in uM, lower = stronger)
+#
+# val/test = TREX'S v2 SPLIT, adopted 2026-08-24, so this arm and trex's arms
+# score the same rows and the MLP stacker can fuse them. Ours is a strict subset
+# of theirs -- val 997 of 1003, test 683 of 726 -- and every shared row is on the
+# same side. The shortfall is 49 rows we cannot build (all NCAA, mostly cyclic
+# and multi-chain; residue encoding needs a single-chain binder). Their ids are
+# in consolidated/missing_from_build_v2.txt so they can be dropped on trex's side.
+#
+# train is v1's 3241 minus 7 rows: v2 promotes 251 `buffer` rows into evaluation,
+# and 21 of them share receptor cluster rc0321 with those 7 training rows, which
+# made them >=90%-identity leaks. See consolidated/SPLIT_V2.md.
+#
+# 303 rows we built and trex did not are parked in consolidated/unused_v2.txt --
+# kept on disk, in no split, because scoring rows trex cannot score would break
+# the row-for-row agreement the stacker depends on.
+#
+# The v1 lists are in archive/split_v1_2026-08-22/ and must not be loaded.
+pretrained: /home/nilsbeham/.boltz/boltz2_aff.ckpt
+base_dir: /home/nilsbeham/boltz_residue_finetune_2026-08-20/data/residue
+mol_dir: /home/nilsbeham/.boltz/mols
+output_dir: /home/nilsbeham/boltz_residue_finetune_2026-08-20/ckpt_residue_test_v2
+split_file: /home/nilsbeham/boltz_residue_finetune_2026-08-20/data/residue/consolidated/test_split_v2.txt
+samples_per_epoch: 16    # scoring only; +validation_only=true
+manifest_path: /home/nilsbeham/boltz_residue_finetune_2026-08-20/data/residue/consolidated/manifest_test_v2.json

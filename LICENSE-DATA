@@ -1,0 +1,22 @@
+# Data licence
+
+Everything under `data/` is released under **CC BY-SA 4.0**.
+
+Share-alike is required: the corpus derives in part from ChEMBL, which is
+CC BY-SA 3.0, and that obligation propagates into every table built from it.
+
+Attribution for the upstream sources, each under its own terms:
+
+| source | terms |
+|---|---|
+| ChEMBL | CC BY-SA 3.0 |
+| BindingDB | see BindingDB's own terms |
+| PPB-Affinity | see the PPB-Affinity publication |
+| PPIKB | see ppikb.duanlab.ac |
+| PDBbind v2020 | academic registration required; **no PDBbind-derived structures are redistributed here**, identifiers only |
+| CPSet | see the CPSet publication |
+| Boltz-2 (model and weights) | MIT |
+
+Rows carry `assay_id` values of the form `doi:10.…`. Those DOIs identify the
+primary literature the measurements come from; please cite the source papers
+when using individual measurements.

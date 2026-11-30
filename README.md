@@ -1,0 +1,171 @@
+# bindfuse
+
+Code, data and reproduction scripts for **"Fine-Tuning and Fusion: Towards Accurate
+Protein-Peptide Binding-Affinity Prediction"**. Bachelor's thesis, Nils Beham,
+Chair of Theoretical Biophysics (T38), Technische Universität München, September 2026.
+
+Boltz-2 predicts biomolecular structure well, but its affinity head was trained only on
+protein-small-molecule data. This work asks how far that head generalises to peptides,
+fine-tunes it under two input encodings, trains a protein language model and a graph
+neural network alongside, and combines all four by score fusion.
+
+```
+Fine-tuning lifts test Pearson r to ~0.44 for three of four models.
++0.34 for the fourth. A de-biased mean of all four reaches r = +0.573, MAE 1.46 kcal/mol,
+better than any single model, and better than an untuned fusion of them.
+```
+
+The first finding is negative: **out of the box, Boltz-2's
+affinity head is a weak predictor for peptides and largely tracks molecular weight.**
+Sections §4.2 to §4.4 document that, and this repository reproduces it.
+
+## Verify it yourself
+
+No GPU, no downloads, no accounts. The data needed to check every value is in this repo.
+
+```bash
+git clone https://github.com/nilsbeham/bindfuse && cd bindfuse
+python reproduce/check_thesis.py
+```
+
+That asserts 181 values against the released files (16 of them structural checks on the
+provenance snapshot and checkpoint selection rather than printed numbers) and exits
+non-zero if any of them fails. It uses the standard library only: no numpy, no scipy.
+**The headline number is among them**: `reproduce/table_4_5.py` refits the combiner on
+validation and recomputes r = +0.573 on the 675-row test set in under a second.
+
+Currently verified: 181 values across 9 tables and 4 structural checks. Correlations
+are compared at a tolerance of 5e-4 or 6e-4; the fused MAE (printed to two decimals) and
+Table A.10's caption-level rank agreement at 5e-3; Tables 4.1 and 4.2 and every count
+exactly. One cell, Ankh2 peptide-only test *r*, is 0.3405 against a printed +0.341,
+which is a rounding-convention difference rather than a mismatch.
+
+| what | values | script |
+|---|---:|---|
+| Table 4.2: structural confidence vs. ΔG, 7 strata × 5 metrics | 35 | `reproduce/table_4_2.py` |
+| Table 4.1: CPSet structure quality, 2 of 3 folding conditions | 8 | `reproduce/table_4_1.py` |
+| Table 4.3: residue arm on test, 4 models × 4 metrics | 16 | `reproduce/table_4_3.py` |
+| **Table 4.5 / abstract: the four-model fusion, r = +0.573, MAE 1.46** (fine-tuned column), plus each arm's *r* on the fusion arena (§4.8, Table A.12) | **6** | **`reproduce/table_4_5.py`** |
+| Table 4.4: PLM arm, 6 configurations × 3 metrics | 18 | `reproduce/table_4_4.py` |
+| Table A.2: PPIKB Pose C by peptide length and topology | 22 | `reproduce/table_a2.py` |
+| Table A.10: all five GEMS fine-tuning seeds, plus the caption's rank-agreement claim | 20 | `reproduce/table_a10.py` |
+| Table A.11: all six pairwise correlations between the fused models | 6 | `reproduce/table_a11.py` |
+| Table A.13: all nine untuned baselines on the fusion arena | 18 | `reproduce/table_a13.py` |
+| **§3.6 split sizes: the union of the four arms reconstructs 1,003 / 726 exactly** | 9 | `reproduce/check_splits.py` |
+| dataset row counts quoted in §3.1, §3.2, §3.5, §4.4 | 7 | `reproduce/check_thesis.py` |
+| provenance snapshot integrity: 13 modules, 7 known to differ from `src/` | 13 | `reproduce/check_provenance.py` |
+| **checkpoint selection: every reported checkpoint is the validation arg-max** | 3 | `reproduce/check_selection.py` |
+
+`docs/COVERAGE.md` is the other half of this table: which thesis objects are **not**
+asserted, and why each one cannot be. Two appendix tables partial out an interface-residue
+count that exists in no released file; three more need per-fold GEMS predictions that were
+not retained. Both groups are listed there by name.
+
+## Reproducibility ladder
+
+| tier | needs | time | reproduces |
+|---|---|---|---|
+| 1 | a laptop | seconds | every value in the table above, from files in this repo |
+| 2 | 1 GPU | hours | per-arm predictions, from released weights + cached trunk representations; **done for all four arms, see `docs/RESCORE.md`** (the vanilla arm within its run-to-run variance) |
+| 3 | 1 GPU | weeks | pose regeneration and retraining from scratch |
+
+Tier 2 and 3 artifacts (weights, predicted structures and ~730 GB of cached Boltz-2 trunk
+representations) are published separately on Hugging Face. This repository stays small and
+self-contained: **the headline claims verify with no network access at all.**
+
+## Layout
+
+```
+src/bindfuse/            NOTE: currently a source archive, not an importable package
+                         -- see "Known limitation" below
+  stats.py  the correlation helpers reproduce/ imports -- importable
+  fusion.py the de-biased mean (§3.11), reimplemented for reproduce/ -- importable
+  core/     shared foundation: chain selection (§3.3), MSA alignment and cache
+  smiles/   §3.2   SMILES generation, cyclization from atom positions, NCAAs, caps
+  poses/    §3.3-3.5   Pose A/B/C prediction, Boltzina drivers, RMSD metrics
+  data/     §3.1, §3.6, A.1.1   ChEMBL/BindingDB pulls, cleaning, verification
+  arms/     §3.7-3.10   the four fine-tuning arms as they ran -- see arms/README.md
+              vanilla/  Boltz-2 affinity head, SMILES tokenisation      (trex)
+              residue/  same head, residue tokenisation, shrink-perturb (bronto)
+              plm/      Ankh2-Ext1-HP with LoRA, and ConvBERT-PAD       (bronto)
+              gems/     GEMS graph neural network                       (trex)
+fusion/     §3.11   the three combiners and the cross-arm scale conversion
+tools/      build_dataset_table.py -- regenerates data/splits/dataset.csv
+reproduce/  one script per numbered table; check_thesis.py runs them all
+data/       the tables those scripts read
+  splits/dataset.csv   one row per evaluated complex: label, mw, assay, and
+                       which of the four arms scored it
+analysis/   the §4.4 confidence analysis as it was run
+patches/    the two third-party changes, with idempotent appliers, and the residue
+            arm's boltz 2.2.1 patch series
+envs/       seven pip freezes, one per environment used
+docs/       COVERAGE.md (what is and is not asserted), counts.md, table_4_2.md
+```
+
+`docs/counts.md` maps every row count printed
+in the thesis to the file that produces it: the four arms have different n because each
+drops rows it cannot represent.
+
+`docs/table_4_2.md` records that the placement check computes two centroid distances.
+Table 4.2 uses the paired-Cα one; filtering on the other gives 427 rows where the table
+says 466.
+
+## Known limitation
+
+`src/bindfuse/` holds the pipeline **as it was run**. The modules were written as flat
+scripts importing each other by bare name, and grouping them into packages here did not
+rewrite those imports, so `import bindfuse.poses.rmsd` does not currently work. They are
+published for reading and provenance, not as an installable library. The exceptions are
+`stats.py` and `fusion.py`, which import cleanly and are what `reproduce/` uses.
+`fusion.py` is a reimplementation of the combiner written for this release; the code that
+ran is in `provenance/fusion-2026-08-31/`.
+
+`src/bindfuse/arms/` is the same: the four arms are published at the paths they occupied on
+the machines that ran them, imports and absolute run paths intact, so the published tree
+matches what ran. The `paths_*.yaml` files are the run configs verbatim.
+
+`reproduce/`, `tools/` and the `patches/` appliers are unaffected: they need only the
+standard library (`reproduce/` adds `src/` to its path for `stats.py` and `fusion.py`), and
+`reproduce/` and `tools/` run in CI: `.github/workflows/check.yml`, one ubuntu-latest /
+Python 3.12 job.
+
+**What tier 1 does not prove.** Nothing in `reproduce/` loads a checkpoint or runs a forward
+pass. The checks prove that the published statistics follow from the released predictions,
+ruling out arithmetic error, wrong filters, mis-stated *n* and selection on test. They do
+not prove that a given checkpoint emits a given prediction file.
+
+That is tier 2, and it has now been run for **all four arms** on the machines holding the
+weights. **`docs/RESCORE.md`** has the results: the residue arm reproduces **bit-exactly**
+(all 683 predictions identical as strings at 17 digits, on *both* released checkpoints), the
+PLM arm matches every stored digit, and GEMS matches to 2.9e-06 with the residual attributed
+to float32 reduction order.
+
+The vanilla arm does not reproduce bit-wise.
+Two fresh passes of the same checkpoint disagree with each other by 4.14e-02, as much as
+either disagrees with the released file, so the arm's scoring is nondeterministic,
+almost certainly because of its `batch_size=4` padding, against the residue arm's batch of 1. The
+shipped predictions sit inside that envelope, every published statistic survives to its
+printed precision, and re-running the whole §4.8 fusion on freshly scored predictions gives
+r = +0.573175 against a published +0.573. That one CSV cannot be reproduced row for row, here or anywhere else.
+
+Two things that exercise turned up, both of which would silently break anyone re-scoring from
+a published checkpoint. The released predictions used **EMA weights**: the raw `state_dict`
+path misses by 0.586 and reproduces none of the 683 rows. And the **neighbouring epoch loads
+without complaint and scores a plausible +0.404** against the correct file's +0.431, so a
+model card written from the thesis's 1-indexed epoch numbers would ship the wrong weights
+with nothing looking wrong. `src/bindfuse/arms/README.md` names every selected checkpoint
+with its sha256.
+
+## Data and licences
+
+Code is MIT. Data is CC BY-SA 4.0; share-alike is required because the corpus derives in part from
+ChEMBL. **No PDBbind-derived structures are redistributed**; identifiers only. Full
+attribution in `LICENSE-DATA`.
+
+Upstream: [Boltz-2](https://github.com/jwohlwend/boltz) (MIT, including weights),
+[Boltzina](https://github.com/ohuelab/boltzina), [GEMS](https://github.com/camlab-ethz/GEMS),
+p2smi, CPSet, PPIKB, ChEMBL, BindingDB, PPB-Affinity, PDBbind.
+
+## Citation
+
+See `CITATION.cff`.

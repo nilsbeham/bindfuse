@@ -1,0 +1,37 @@
+# bindfuse environment lockfile
+# name        : p2smi_smilesgen
+# venv        : /home/nilsbeham/boltz2_project/p2smi_env
+# captured    : 2026-09-09T13:03:27Z on bronto
+# python      : 3.13.12  (from pyvenv.cfg)
+# torch       : not installed (this env does no ML)
+# torch.cuda  : n/a
+# nvcc        : Cuda compilation tools, release 13.0, V13.0.88
+# gpu         : NVIDIA GeForce RTX 5090
+# nvidia drv  : 580.159.03
+# note        : SMILES generation and cyclization detection (thesis 3.2).
+#
+# WARNING - THIS VENV IS BROKEN AND 'pip freeze' CANNOT BE RUN.
+#   pyvenv.cfg home = /home/nilsbeham/miniforge3/bin ; executable =
+#   /home/nilsbeham/miniforge3/bin/python3.13.  ~/miniforge3 no longer exists on
+#   bronto, so bin/python -> python3 -> (dangling) and every entry point is dead.
+#   site-packages is intact and readable, so the list below was reconstructed
+#   from the .dist-info METADATA in
+#     /home/nilsbeham/boltz2_project/p2smi_env/lib/python3.13/site-packages
+#   It is the installed set, but it is NOT a pip-verified freeze: extras,
+#   editable installs and direct-URL provenance are not recoverable this way.
+#   Nothing in the venv was modified.
+#
+biopython==1.87
+certifi==2026.4.22
+charset-normalizer==3.4.7
+idna==3.13
+numpy==2.4.4
+p2smi==1.1.1
+pillow==12.2.0
+pip==25.3
+PubChemPy==1.0.5
+PyYAML==6.0.3
+rdkit==2026.3.1
+requests==2.33.1
+scipy==1.17.1
+urllib3==2.6.3

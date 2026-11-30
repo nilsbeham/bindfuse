@@ -1,0 +1,19 @@
+[
+  {
+    "multi_linreg_insample_pearson_r":0.1751110301,
+    "multi_linreg_5foldCV_pearson_r":0.1013836342,
+    "best_single_metric":"receptor_ptm",
+    "best_single_metric_pearson_r":-0.1124207274,
+    "standardized_coefficients":{
+      "receptor_plddt":-1.4011735669,
+      "ptm":-1.2540690473,
+      "receptor_ptm":0.6945878809,
+      "plddt":0.6821369176,
+      "complex_iplddt":0.6671804852,
+      "confidence":0.5867319529,
+      "peptide_plddt":-0.5849657564,
+      "peptide_ptm":0.2070246209,
+      "iptm":0.0697329864
+    }
+  }
+]

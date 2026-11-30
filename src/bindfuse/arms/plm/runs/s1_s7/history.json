@@ -1,0 +1,78 @@
+[
+ {
+  "pearson": -0.1904580640843591,
+  "spearman": -0.2177708469736264,
+  "within_r": 0.0,
+  "pred_std": 0.004014331228552097,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 0
+ },
+ {
+  "pearson": 0.3853503042543412,
+  "spearman": 0.3957120403381997,
+  "within_r": 0.0,
+  "pred_std": 0.9546174276471923,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 1,
+  "minutes": 7.2
+ },
+ {
+  "pearson": 0.34558568716732285,
+  "spearman": 0.36299572704203115,
+  "within_r": 0.0,
+  "pred_std": 0.9665217843145398,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 2,
+  "minutes": 14.1
+ },
+ {
+  "pearson": 0.30138164895602626,
+  "spearman": 0.32113165994219306,
+  "within_r": 0.0,
+  "pred_std": 1.0737208729351109,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 3,
+  "minutes": 20.9
+ },
+ {
+  "pearson": 0.3197953425124867,
+  "spearman": 0.3423660265928487,
+  "within_r": 0.0,
+  "pred_std": 1.3626687263528332,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 4,
+  "minutes": 27.8
+ },
+ {
+  "pearson": 0.2703473086113569,
+  "spearman": 0.28754198311031043,
+  "within_r": 0.0,
+  "pred_std": 1.127018172357353,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 5,
+  "minutes": 34.7
+ },
+ {
+  "pearson": 0.29217085268469656,
+  "spearman": 0.3110737381217108,
+  "within_r": 0.0,
+  "pred_std": 1.1348320985226092,
+  "diverged": false,
+  "n_nan": 0,
+  "unstable": false,
+  "epoch": 6,
+  "minutes": 41.6
+ }
+]

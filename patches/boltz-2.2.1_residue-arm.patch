@@ -1,0 +1,3111 @@
+diff -ruN a/data/crop/affinity.py b/data/crop/affinity.py
+--- a/data/crop/affinity.py	2026-06-12 10:40:20.790598200 +0200
++++ b/data/crop/affinity.py	2026-08-20 17:08:43.459167100 +0200
+@@ -86,9 +86,15 @@
+ 
+         # protein tokens
+         cropped_protein: set[int] = set()
++        # RESIDUE-ENCODING PATCH: the binder must never compete with the receptor
++        # for the protein token budget. Upstream only exempts NONPOLYMER tokens,
++        # which silently charges a residue-encoded peptide binder against
++        # max_tokens_protein and leaves (max_tokens - max_tokens_protein) slots
++        # unused. Exempt anything flagged as the affinity binder as well.
+         ligand_ids = set(
+             valid_tokens[
+-                valid_tokens["mol_type"] == const.chain_type_ids["NONPOLYMER"]
++                (valid_tokens["mol_type"] == const.chain_type_ids["NONPOLYMER"])
++                | valid_tokens["affinity_mask"]
+             ]["token_idx"]
+         )
+ 
+diff -ruN a/data/feature/featurizerv2.py b/data/feature/featurizerv2.py
+--- a/data/feature/featurizerv2.py	2026-06-12 10:40:20.791598000 +0200
++++ b/data/feature/featurizerv2.py	2026-07-01 15:24:33.456354511 +0200
+@@ -645,6 +645,8 @@
+ 
+     # Token core features
+     token_index = torch.arange(len(token_data), dtype=torch.long)
++    # Store original token indices before any cropping (needed for precomputed embeddings)
++    original_token_indices = from_numpy(token_data["token_idx"]).long()
+     residue_index = from_numpy(token_data["res_idx"]).long()
+     asym_id = from_numpy(token_data["asym_id"]).long()
+     entity_id = from_numpy(token_data["entity_id"]).long()
+@@ -1066,6 +1068,7 @@
+         pad_len = max_tokens - len(token_data)
+         if pad_len > 0:
+             token_index = pad_dim(token_index, 0, pad_len)
++            original_token_indices = pad_dim(original_token_indices, 0, pad_len)
+             residue_index = pad_dim(residue_index, 0, pad_len)
+             asym_id = pad_dim(asym_id, 0, pad_len)
+             entity_id = pad_dim(entity_id, 0, pad_len)
+@@ -1088,6 +1091,7 @@
+     token_features = {
+         "token_index": token_index,
+         "residue_index": residue_index,
++        "original_token_indices": original_token_indices,
+         "asym_id": asym_id,
+         "entity_id": entity_id,
+         "sym_id": sym_id,
+@@ -2307,6 +2311,42 @@
+         if compute_affinity:
+             ligand_to_mw["affinity_mw"] = data.record.affinity.mw
+ 
++        # MODIFICATION: Add affinity ground truth labels to batch
++        # Extract from record.affinity for loss computation during training
++        affinity_labels = {}
++        if compute_affinity and data.record.affinity is not None:
++            affinity_info = data.record.affinity
++
++            if affinity_info.value is not None:
++                affinity_labels["affinity_target_value"] = torch.tensor(
++                    affinity_info.value, dtype=torch.float32
++                )
++                affinity_labels["affinity_target_mask"] = torch.tensor(1.0, dtype=torch.float32)
++            else:
++                affinity_labels["affinity_target_value"] = torch.tensor(0.0, dtype=torch.float32)
++                affinity_labels["affinity_target_mask"] = torch.tensor(0.0, dtype=torch.float32)
++
++            # Binary label (binder vs non-binder)
++            if affinity_info.is_binder is not None:
++                affinity_labels["binary_target"] = torch.tensor(
++                    float(affinity_info.is_binder), dtype=torch.float32
++                )
++                affinity_labels["binary_target_mask"] = torch.tensor(1.0, dtype=torch.float32)
++            else:
++                affinity_labels["binary_target"] = torch.tensor(0.0, dtype=torch.float32)
++                affinity_labels["binary_target_mask"] = torch.tensor(0.0, dtype=torch.float32)
++
++            # Assay ID (for pairwise ranking loss)
++            if affinity_info.assay_id is not None:
++                affinity_labels["assay_id"] = affinity_info.assay_id
++            else:
++                affinity_labels["assay_id"] = None
++
++            # Sample weight (confidence in measurement)
++            affinity_labels["sample_weight"] = torch.tensor(
++                affinity_info.confidence, dtype=torch.float32
++            )
++
+         # Compute template features
+         num_tokens = data.tokens.shape[0] if max_tokens is None else max_tokens
+         if data.templates and not compute_affinity:
+@@ -2351,4 +2391,5 @@
+             **chain_constraint_features,
+             **contact_constraint_features,
+             **ligand_to_mw,
++            **affinity_labels,  # Ground truth labels for training
+         }
+diff -ruN a/data/module/inferencev2.py b/data/module/inferencev2.py
+--- a/data/module/inferencev2.py	2026-06-12 10:40:20.792598000 +0200
++++ b/data/module/inferencev2.py	2026-08-18 14:05:50.067751171 +0200
+@@ -140,6 +140,7 @@
+             "ligand_symmetries",
+             "record",
+             "affinity_mw",
++            "assay_id",  # str: must never go through tensor collation
+         ]:
+             # Check if all have the same shape
+             shape = values[0].shape
+@@ -428,6 +429,7 @@
+                 "ligand_symmetries",
+                 "record",
+                 "affinity_mw",
++                "assay_id",  # str: must never go through tensor collation
+             ]:
+                 batch[key] = batch[key].to(device)
+         return batch
+diff -ruN a/data/module/trainingv3.py b/data/module/trainingv3.py
+--- a/data/module/trainingv3.py	1970-01-01 01:00:00.000000000 +0100
++++ b/data/module/trainingv3.py	2026-08-18 15:46:23.632175460 +0200
+@@ -0,0 +1,912 @@
++import dataclasses
++import pickle
++from dataclasses import dataclass
++from pathlib import Path
++from typing import Optional
++
++import numpy as np
++import pytorch_lightning as pl
++import torch
++from torch import Tensor
++from torch.utils.data import DataLoader
++
++from boltz.data import const
++from boltz.data.crop.affinity import AffinityCropper
++from boltz.data.crop.cropper import Cropper
++from boltz.data.feature.featurizerv2 import Boltz2Featurizer
++from boltz.data.feature.symmetry import get_symmetries
++from boltz.data.filter.dynamic.filter import DynamicFilter
++from boltz.data.mol import load_canonicals, load_molecules
++from boltz.data.pad import pad_to_max
++from boltz.data.sample.sampler import Sample, Sampler
++from boltz.data.tokenize.boltz2 import Boltz2Tokenizer
++from boltz.data.types import MSA, Input, Manifest, Record, StructureV2
++from boltz.data.parse.yaml import parse_yaml
++
++@dataclass
++class DatasetConfig:
++    """Dataset configuration."""
++
++    target_dir: str
++    msa_dir: str
++    mol_dir: str
++    extra_mols_dir: str
++    prob: float
++    sampler: Sampler
++    cropper: Cropper
++    filters: Optional[list] = None
++    split: Optional[str] = None
++    manifest_path: Optional[str] = None
++
++
++@dataclass
++class DataConfig:
++    """Data configuration."""
++
++    datasets: list[DatasetConfig]
++    filters: list[DynamicFilter]
++    featurizer: Boltz2Featurizer
++    tokenizer: Boltz2Tokenizer
++    mol_dir: str
++    max_atoms: int
++    max_tokens: int
++    max_seqs: int
++    samples_per_epoch: int
++    batch_size: int
++    num_workers: int
++    random_seed: int
++    pin_memory: bool
++    symmetries: str
++    atoms_per_window_queries: int
++    min_dist: float
++    max_dist: float
++    num_bins: int
++    overfit: Optional[int] = None
++    pad_to_max_tokens: bool = False
++    pad_to_max_atoms: bool = False
++    pad_to_max_seqs: bool = False
++    crop_validation: bool = False
++    return_train_symmetries: bool = False
++    return_val_symmetries: bool = True
++    train_binder_pocket_conditioned_prop: float = 0.0
++    val_binder_pocket_conditioned_prop: float = 0.0
++    binder_pocket_cutoff_min: float = 4.0
++    binder_pocket_cutoff_max: float = 20.0
++    binder_pocket_sampling_geometric_p: float = 0.0
++    contact_conditioned_prop: float = 0.0
++    val_batch_size: int = 1
++    compute_affinity: bool = False
++    embeddings_dir: Optional[str] = None
++
++
++@dataclass
++class Dataset:
++    """Data holder."""
++
++    target_dir: Path
++    msa_dir: Path
++    mol_dir: Path
++    extra_mols_dir: Path
++    manifest: Manifest
++    prob: float
++    sampler: Sampler
++    cropper: Cropper
++    tokenizer: Boltz2Tokenizer
++    featurizer: Boltz2Featurizer
++
++
++def load_input(
++    record: Record,
++    target_dir: Path,
++    msa_dir: Path,
++    mol_dir: Path,
++    extra_mols_dir: Optional[Path] = None,
++) -> Input:
++    """Load the given input data.
++
++    Parameters
++    ----------
++    record : Record
++        The record to load.
++    target_dir : Path
++        The path to the data directory.
++    msa_dir : Path
++        The path to msa directory.
++        mol_dir : Path
++        The path to canonical molecules directory.
++    extra_mols_dir : Optional[Path]
++        The path to the extra molecules directory.
++
++    Returns
++    -------
++    Input
++        The loaded input.
++
++    """
++    # Reload YAML to get affinity information and SMILES-derived ligand mols
++    yaml_path = target_dir / "yamls" / f"{record.id}.yaml"
++    yaml_mols = {}
++
++    if yaml_path.exists():
++
++        ccd = load_canonicals(mol_dir)
++        yaml_target = parse_yaml(yaml_path, ccd=ccd, mol_dir=mol_dir, boltz2=True)
++
++        if yaml_target.record.affinity is not None:
++            record = dataclasses.replace(record, affinity=yaml_target.record.affinity)
++
++        # extra_mols from parse_yaml already has conformers
++        if yaml_target.extra_mols:
++            yaml_mols = yaml_target.extra_mols
++
++    # Load the structure using StructureV2
++    structure = StructureV2.load(target_dir / "structures" / f"pre_affinity_{record.id}.npz")
++
++    msas = {}
++    for chain in record.chains:
++        msa_id = chain.msa_id
++        if msa_id != -1 and msa_id != "":
++            msa = MSA.load(msa_dir / f"{msa_id}.npz")
++            msas[chain.chain_id] = msa
++
++    # Load pickled molecules saved during prediction
++    pickle_mols = {}
++    if extra_mols_dir is not None:
++        extra_mol_path = extra_mols_dir / f"{record.id}.pkl"
++        if extra_mol_path.exists():
++            with extra_mol_path.open("rb") as f:
++                pickle_mols = pickle.load(f)  # noqa: S301
++
++    all_extra_mols = {**yaml_mols, **pickle_mols}
++    return Input(structure, msas, record=record, extra_mols=all_extra_mols)
++
++
++def collate(data: list[dict[str, Tensor]]) -> dict[str, Tensor]:
++    """Collate the data.
++
++    Parameters
++    ----------
++    data : list[dict[str, Tensor]]
++        The data to collate.
++
++    Returns
++    -------
++    dict[str, Tensor]
++        The collated data.
++
++    """
++    # Get the keys
++    keys = data[0].keys()
++
++    # Collate the data
++    collated = {}
++    for key in keys:
++        values = [d[key] for d in data]
++
++        if key not in [
++            "all_coords",
++            "all_resolved_mask",
++            "crop_to_all_atom_map",
++            "chain_symmetries",
++            "amino_acids_symmetries",
++            "ligand_symmetries",
++            "affinity_mw",
++            "assay_id",
++            "record_id",
++        ]:
++            # Check if values are tensors or scalars
++            if isinstance(values[0], torch.Tensor):
++                # Check if all have the same shape
++                shape = values[0].shape
++                if not all(v.shape == shape for v in values):
++                    values, _ = pad_to_max(values, 0)
++                else:
++                    values = torch.stack(values, dim=0)
++            elif values[0] is None or isinstance(values[0], str):
++                pass
++            else:
++                # Handle scalar values (e.g., affinity values)
++                values = torch.tensor(values)
++
++        # Stack the values
++        collated[key] = values
++
++    return collated
++
++
++class TrainingDataset(torch.utils.data.Dataset):
++    """Base iterable dataset."""
++
++    def __init__(
++        self,
++        datasets: list[Dataset],
++        samples_per_epoch: int,
++        symmetries: dict,
++        canonicals: dict,
++        max_atoms: int,
++        max_tokens: int,
++        max_seqs: int,
++        pad_to_max_atoms: bool = False,
++        pad_to_max_tokens: bool = False,
++        pad_to_max_seqs: bool = False,
++        atoms_per_window_queries: int = 32,
++        min_dist: float = 2.0,
++        max_dist: float = 22.0,
++        num_bins: int = 64,
++        overfit: Optional[int] = None,
++        binder_pocket_conditioned_prop: Optional[float] = 0.0,
++        contact_conditioned_prop: Optional[float] = 0.0,
++        binder_pocket_cutoff_min: Optional[float] = 4.0,
++        binder_pocket_cutoff_max: Optional[float] = 20.0,
++        binder_pocket_sampling_geometric_p: Optional[float] = 0.0,
++        return_symmetries: Optional[bool] = False,
++        compute_affinity: bool = False,
++        embeddings_dir: Optional[Path] = None,
++    ) -> None:
++        """Initialize the training dataset."""
++        super().__init__()
++        self.datasets = datasets
++        self.probs = [d.prob for d in datasets]
++        self.samples_per_epoch = samples_per_epoch
++        self.symmetries = symmetries
++        self.canonicals = canonicals
++        self.max_tokens = max_tokens
++        self.max_seqs = max_seqs
++        self.max_atoms = max_atoms
++        self.pad_to_max_tokens = pad_to_max_tokens
++        self.pad_to_max_atoms = pad_to_max_atoms
++        self.pad_to_max_seqs = pad_to_max_seqs
++        self.atoms_per_window_queries = atoms_per_window_queries
++        self.min_dist = min_dist
++        self.max_dist = max_dist
++        self.num_bins = num_bins
++        self.binder_pocket_conditioned_prop = binder_pocket_conditioned_prop
++        self.contact_conditioned_prop = contact_conditioned_prop
++        self.binder_pocket_cutoff_min = binder_pocket_cutoff_min
++        self.binder_pocket_cutoff_max = binder_pocket_cutoff_max
++        self.binder_pocket_sampling_geometric_p = binder_pocket_sampling_geometric_p
++        self.return_symmetries = return_symmetries
++        self.compute_affinity = compute_affinity
++        self.embeddings_dir = embeddings_dir
++        self.samples = []
++        for dataset in datasets:
++            records = dataset.manifest.records
++            if overfit is not None:
++                records = records[:overfit]
++            iterator = dataset.sampler.sample(records, np.random)
++            self.samples.append(iterator)
++
++        # Initialize affinity cropper if needed
++        if self.compute_affinity:
++            self.affinity_cropper = AffinityCropper()
++
++    def __getitem__(self, idx: int) -> dict[str, Tensor]:
++        """Get an item from the dataset.
++
++        Parameters
++        ----------
++        idx : int
++            The data index.
++
++        Returns
++        -------
++        dict[str, Tensor]
++            The sampled data features.
++
++        """
++        # FIXED (run_003): every per-row failure below recovers with
++        # `return self.__getitem__(idx)` -- UNBOUNDED recursion. A systematically
++        # broken dataset therefore does not fail fast; it runs to Python's
++        # recursion limit and dies with RecursionError thousands of frames away
++        # from the real cause. Bound it so the true reason stays the last thing
++        # printed.
++        depth = getattr(self, "_retry_depth", 0)
++        if depth > 64:
++            self._retry_depth = 0
++            msg = (
++                "64 consecutive rows failed to load; the reason printed just above "
++                "is the real error. Run tools/preflight.py --tokenize on this "
++                "dataset before training again."
++            )
++            raise RuntimeError(msg)
++        self._retry_depth = depth + 1
++        try:
++            return self._get_one(idx)
++        finally:
++            self._retry_depth = depth
++
++    def _get_one(self, idx: int) -> dict[str, Tensor]:
++        # Pick a random dataset
++        dataset_idx = np.random.choice(
++            len(self.datasets),
++            p=self.probs,
++        )
++        dataset = self.datasets[dataset_idx]
++
++        # Get a sample from the dataset
++        sample: Sample = next(self.samples[dataset_idx])
++
++        # Get the structure
++        try:
++            input_data = load_input(
++                sample.record,
++                dataset.target_dir,
++                dataset.msa_dir,
++                dataset.mol_dir,
++                dataset.extra_mols_dir,
++            )
++        except Exception as e:
++            print(
++                f"Failed to load input for {sample.record.id} with error {e}. Skipping."
++            )
++            return self.__getitem__(idx)
++
++        # Tokenize structure
++        try:
++            tokenized = dataset.tokenizer.tokenize(input_data)
++        except Exception as e:
++            print(f"Tokenizer failed on {sample.record.id} with error {e}. Skipping.")
++            return self.__getitem__(idx)
++
++        # Compute crop
++        try:
++            if self.compute_affinity:
++                # Use affinity cropper for affinity training
++                tokenized = self.affinity_cropper.crop(
++                    tokenized,
++                    max_atoms=self.max_atoms,
++                    max_tokens=self.max_tokens,
++                )
++            elif self.max_tokens is not None:
++                # Use regular cropper
++                tokenized = dataset.cropper.crop(
++                    tokenized,
++                    max_atoms=self.max_atoms,
++                    max_tokens=self.max_tokens,
++                    random=np.random,
++                    chain_id=sample.chain_id,
++                    interface_id=sample.interface_id,
++                )
++        except Exception as e:
++            print(f"Cropper failed on {sample.record.id} with error {e}. Skipping.")
++            return self.__getitem__(idx)
++
++        # FIXED (run_003): this raise sat OUTSIDE any try/except, so it hard-crashed
++        # training instead of skipping the row like every other per-row failure
++        # above. It is reachable and not rare -- a SMILES ligand is one token per
++        # ATOM, and AffinityCropper adds the ligand first and breaks if it alone
++        # exceeds max_tokens, yielding an empty crop. Peptide ligands here reach
++        # 376 tokens, so max_tokens=256 triggers it on real data (observed).
++        if len(tokenized.tokens) == 0:
++            print(
++                f"Empty crop for {sample.record.id}: its ligand needs more than "
++                f"max_tokens={self.max_tokens} tokens on its own. Skipping. "
++                f"Raise max_tokens or drop the row -- tools/preflight.py "
++                f"--tokenize lists these before you spend GPU."
++            )
++            return self.__getitem__(idx)
++
++        # Load molecules
++        try:
++            molecules = {}
++            molecules.update(self.canonicals)
++            molecules.update(input_data.extra_mols)
++            mol_names = set(tokenized.tokens["res_name"].tolist())
++            mol_names = mol_names - set(molecules.keys())
++            molecules.update(load_molecules(dataset.mol_dir, list(mol_names)))
++        except Exception as e:
++            print(
++                f"Molecule loading failed for {sample.record.id} with error {e}. Skipping."
++            )
++            return self.__getitem__(idx)
++
++        # Create random generator
++        random = np.random.default_rng()
++
++        # Compute features
++        try:
++            features = dataset.featurizer.process(
++                tokenized,
++                molecules=molecules,
++                random=random,
++                training=True,
++                max_atoms=self.max_atoms if self.pad_to_max_atoms else None,
++                max_tokens=self.max_tokens if self.pad_to_max_tokens else None,
++                max_seqs=self.max_seqs,
++                pad_to_max_seqs=self.pad_to_max_seqs,
++                atoms_per_window_queries=self.atoms_per_window_queries,
++                min_dist=self.min_dist,
++                max_dist=self.max_dist,
++                num_bins=self.num_bins,
++                compute_symmetries=self.return_symmetries,
++                binder_pocket_conditioned_prop=self.binder_pocket_conditioned_prop,
++                contact_conditioned_prop=self.contact_conditioned_prop,
++                binder_pocket_cutoff_min=self.binder_pocket_cutoff_min,
++                binder_pocket_cutoff_max=self.binder_pocket_cutoff_max,
++                binder_pocket_sampling_geometric_p=self.binder_pocket_sampling_geometric_p,
++                compute_affinity=self.compute_affinity,
++                compute_frames=True,
++            )
++
++            # Add symmetries if needed
++            if self.return_symmetries and self.symmetries:
++                features["chain_symmetries"] = self.symmetries.get(
++                    sample.record.id, {}
++                ).get("chain_symmetries", [])
++                features["amino_acids_symmetries"] = self.symmetries.get(
++                    sample.record.id, {}
++                ).get("amino_acids_symmetries", [])
++                features["ligand_symmetries"] = self.symmetries.get(
++                    sample.record.id, {}
++                ).get("ligand_symmetries", [])
++
++        except Exception as e:
++            print(f"Featurizer failed on {sample.record.id} with error {e}. Skipping.")
++            return self.__getitem__(idx)
++
++        features["record_id"] = sample.record.id  # Add record ID
++        if self.embeddings_dir is not None:
++            embeddings_path = self.embeddings_dir / f"embeddings_{sample.record.id}.npz"
++            if embeddings_path.exists():
++                embeddings = np.load(embeddings_path)
++                features["precomputed_s"] = torch.from_numpy(embeddings["s"])
++                features["precomputed_z"] = torch.from_numpy(embeddings["z"])
++        return features
++
++    def __len__(self) -> int:
++        """Get the length of the dataset.
++
++        Returns
++        -------
++        int
++            The length of the dataset.
++
++        """
++        return self.samples_per_epoch
++
++
++class ValidationDataset(torch.utils.data.Dataset):
++    """Base iterable dataset."""
++
++    def __init__(
++        self,
++        datasets: list[Dataset],
++        seed: int,
++        symmetries: dict,
++        canonicals: dict,
++        max_atoms: Optional[int] = None,
++        max_tokens: Optional[int] = None,
++        max_seqs: Optional[int] = None,
++        pad_to_max_atoms: bool = False,
++        pad_to_max_tokens: bool = False,
++        pad_to_max_seqs: bool = False,
++        atoms_per_window_queries: int = 32,
++        min_dist: float = 2.0,
++        max_dist: float = 22.0,
++        num_bins: int = 64,
++        overfit: Optional[int] = None,
++        crop_validation: bool = False,
++        return_symmetries: Optional[bool] = False,
++        binder_pocket_conditioned_prop: Optional[float] = 0.0,
++        contact_conditioned_prop: Optional[float] = 0.0,
++        binder_pocket_cutoff_min: Optional[float] = 4.0,
++        binder_pocket_cutoff_max: Optional[float] = 20.0,
++        compute_affinity: bool = False,
++        embeddings_dir: Optional[Path] = None,
++    ) -> None:
++        """Initialize the validation dataset."""
++        super().__init__()
++        self.datasets = datasets
++        self.max_atoms = max_atoms
++        self.max_tokens = max_tokens
++        self.max_seqs = max_seqs
++        self.seed = seed
++        self.symmetries = symmetries
++        self.canonicals = canonicals
++        self.random = np.random if overfit else np.random.RandomState(self.seed)
++        self.pad_to_max_tokens = pad_to_max_tokens
++        self.pad_to_max_atoms = pad_to_max_atoms
++        self.pad_to_max_seqs = pad_to_max_seqs
++        self.overfit = overfit
++        self.crop_validation = crop_validation
++        self.atoms_per_window_queries = atoms_per_window_queries
++        self.min_dist = min_dist
++        self.max_dist = max_dist
++        self.num_bins = num_bins
++        self.return_symmetries = return_symmetries
++        self.binder_pocket_conditioned_prop = binder_pocket_conditioned_prop
++        self.contact_conditioned_prop = contact_conditioned_prop
++        self.binder_pocket_cutoff_min = binder_pocket_cutoff_min
++        self.binder_pocket_cutoff_max = binder_pocket_cutoff_max
++        self.compute_affinity = compute_affinity
++        self.embeddings_dir = embeddings_dir
++
++        # Initialize affinity cropper if needed
++        if self.compute_affinity:
++            self.affinity_cropper = AffinityCropper()
++
++    def __getitem__(self, idx: int) -> dict[str, Tensor]:
++        """Get an item from the dataset.
++
++        Parameters
++        ----------
++        idx : int
++            The data index.
++
++        Returns
++        -------
++        dict[str, Tensor]
++            The sampled data features.
++
++        """
++        # Pick dataset based on idx
++        dataset_idx = 0
++        for dataset in self.datasets:
++            size = len(dataset.manifest.records)
++            if self.overfit is not None:
++                size = min(size, self.overfit)
++            if idx < size:
++                break
++            idx -= size
++            dataset_idx += 1
++
++        # Get a sample from the dataset
++        record = dataset.manifest.records[idx]
++
++        # Get the structure
++        try:
++            input_data = load_input(
++                record,
++                dataset.target_dir,
++                dataset.msa_dir,
++                dataset.mol_dir,
++                dataset.extra_mols_dir,
++            )
++        except Exception as e:
++            print(f"Failed to load input for {record.id} with error {e}. Skipping.")
++            # return self.__getitem__(0)
++            # Try next sample instead of recursively calling with 0
++            return self.__getitem__((idx + 1) % len(self))
++
++        # Tokenize structure
++        try:
++            tokenized = dataset.tokenizer.tokenize(input_data)
++        except Exception as e:
++            print(f"Tokenizer failed on {record.id} with error {e}. Skipping.")
++            return self.__getitem__(0)
++
++        # Compute crop
++        try:
++            if self.compute_affinity:
++                # Use affinity cropper for affinity validation
++                tokenized = self.affinity_cropper.crop(
++                    tokenized,
++                    max_atoms=self.max_atoms,
++                    max_tokens=self.max_tokens,
++                )
++            elif self.crop_validation and (self.max_tokens is not None):
++                # Use regular cropper
++                tokenized = dataset.cropper.crop(
++                    tokenized,
++                    max_tokens=self.max_tokens,
++                    random=self.random,
++                    max_atoms=self.max_atoms,
++                )
++        except Exception as e:
++            print(f"Cropper failed on {record.id} with error {e}. Skipping.")
++            return self.__getitem__(0)
++
++        # Validation is index-addressed, so silently substituting another row would
++        # change what the metric is computed over. Fail -- but say which record and
++        # why, instead of a bare "No tokens in cropped structure".
++        if len(tokenized.tokens) == 0:
++            msg = (
++                f"Empty crop for validation record {record.id}: its ligand needs "
++                f"more than max_tokens={self.max_tokens} tokens on its own. "
++                f"Raise max_tokens or move this row out of the validation split."
++            )
++            raise ValueError(msg)
++
++        # Load molecules
++        try:
++            molecules = {}
++            molecules.update(self.canonicals)
++            molecules.update(input_data.extra_mols)
++            mol_names = set(tokenized.tokens["res_name"].tolist())
++            mol_names = mol_names - set(molecules.keys())
++            molecules.update(load_molecules(dataset.mol_dir, list(mol_names)))
++        except Exception as e:
++            print(f"Molecule loading failed for {record.id} with error {e}. Skipping.")
++            return self.__getitem__(0)
++
++        # Create random generator with fixed seed for validation
++        random = np.random.default_rng(self.seed)
++
++        # Compute features
++        try:
++            pad_atoms = self.crop_validation and self.pad_to_max_atoms
++            pad_tokens = self.crop_validation and self.pad_to_max_tokens
++
++            features = dataset.featurizer.process(
++                tokenized,
++                molecules=molecules,
++                random=random,
++                training=False,
++                max_atoms=self.max_atoms if pad_atoms else None,
++                max_tokens=self.max_tokens if pad_tokens else None,
++                max_seqs=self.max_seqs,
++                pad_to_max_seqs=self.pad_to_max_seqs,
++                atoms_per_window_queries=self.atoms_per_window_queries,
++                min_dist=self.min_dist,
++                max_dist=self.max_dist,
++                num_bins=self.num_bins,
++                compute_symmetries=self.return_symmetries,
++                binder_pocket_conditioned_prop=self.binder_pocket_conditioned_prop,
++                contact_conditioned_prop=self.contact_conditioned_prop,
++                binder_pocket_cutoff_min=self.binder_pocket_cutoff_min,
++                binder_pocket_cutoff_max=self.binder_pocket_cutoff_max,
++                binder_pocket_sampling_geometric_p=1.0,  # this will only sample a single pocket token
++                only_ligand_binder_pocket=True,
++                compute_affinity=self.compute_affinity,
++                compute_frames=True,
++            )
++
++            # Add symmetries if needed
++            if self.return_symmetries and self.symmetries:
++                features["chain_symmetries"] = self.symmetries.get(record.id, {}).get(
++                    "chain_symmetries", []
++                )
++                features["amino_acids_symmetries"] = self.symmetries.get(
++                    record.id, {}
++                ).get("amino_acids_symmetries", [])
++                features["ligand_symmetries"] = self.symmetries.get(record.id, {}).get(
++                    "ligand_symmetries", []
++                )
++        except Exception as e:
++            print(f"Featurizer failed on {record.id} with error {e}. Skipping.")
++            return self.__getitem__(0)
++
++        features["idx_dataset"] = torch.tensor(dataset_idx, dtype=torch.long)
++        features["record_id"] = record.id
++        if self.embeddings_dir is not None:
++            embeddings_path = self.embeddings_dir / f"embeddings_{record.id}.npz"
++            if embeddings_path.exists():
++                embeddings = np.load(embeddings_path)
++                features["precomputed_s"] = torch.from_numpy(embeddings["s"])
++                features["precomputed_z"] = torch.from_numpy(embeddings["z"])
++
++        return features
++
++    def __len__(self) -> int:
++        """Get the length of the dataset.
++
++        Returns
++        -------
++        int
++            The length of the dataset.
++
++        """
++        if self.overfit is not None:
++            length = sum(len(d.manifest.records[: self.overfit]) for d in self.datasets)
++        else:
++            length = sum(len(d.manifest.records) for d in self.datasets)
++
++        return length
++
++
++class BoltzTrainingDataModule(pl.LightningDataModule):
++    """DataModule for boltz v2 with affinity support."""
++
++    def __init__(self, cfg: DataConfig) -> None:
++        """Initialize the DataModule.
++
++        Parameters
++        ----------
++        config : DataConfig
++            The data configuration.
++
++        """
++        super().__init__()
++        self.cfg = cfg
++
++        assert self.cfg.val_batch_size == 1, "Validation only works with batch size=1."
++
++        # Load symmetries
++        symmetries = get_symmetries(cfg.symmetries) if cfg.symmetries is not None else {}
++
++        # Load canonical molecules
++        canonicals = load_canonicals(cfg.mol_dir)
++
++        # Load datasets
++        train: list[Dataset] = []
++        val: list[Dataset] = []
++
++        for data_config in cfg.datasets:
++            # Set target_dir
++            target_dir = Path(data_config.target_dir)
++            msa_dir = Path(data_config.msa_dir)
++            mol_dir = Path(data_config.mol_dir)
++            extra_mols_dir = Path(data_config.extra_mols_dir)
++
++            # Load manifest
++            if data_config.manifest_path is not None:
++                path = Path(data_config.manifest_path)
++            else:
++                path = target_dir / "manifest.json"
++            manifest: Manifest = Manifest.load(path)
++
++            # Split records if given
++            if data_config.split is not None:
++                with Path(data_config.split).open("r") as f:
++                    split = {x.lower() for x in f.read().splitlines()}
++
++                train_records = []
++                val_records = []
++                for record in manifest.records:
++                    if record.id.lower() in split:
++                        val_records.append(record)
++                    else:
++                        train_records.append(record)
++            else:
++                train_records = manifest.records
++                val_records = []
++
++            # Filter training records
++            train_records = [
++                record
++                for record in train_records
++                if all(f.filter(record) for f in cfg.filters)
++            ]
++            # Filter training records
++            if data_config.filters is not None:
++                train_records = [
++                    record
++                    for record in train_records
++                    if all(f.filter(record) for f in data_config.filters)
++                ]
++
++            # Create train dataset
++            train_manifest = Manifest(train_records)
++            train.append(
++                Dataset(
++                    target_dir,
++                    msa_dir,
++                    mol_dir,
++                    extra_mols_dir,
++                    train_manifest,
++                    data_config.prob,
++                    data_config.sampler,
++                    data_config.cropper,
++                    cfg.tokenizer,
++                    cfg.featurizer,
++                )
++            )
++
++            # Create validation dataset
++            if val_records:
++                val_manifest = Manifest(val_records)
++                val.append(
++                    Dataset(
++                        target_dir,
++                        msa_dir,
++                        mol_dir,
++                        extra_mols_dir,
++                        val_manifest,
++                        data_config.prob,
++                        data_config.sampler,
++                        data_config.cropper,
++                        cfg.tokenizer,
++                        cfg.featurizer,
++                    )
++                )
++
++        # Print dataset sizes
++        for dataset in train:
++            dataset: Dataset
++            print(f"Training dataset size: {len(dataset.manifest.records)}")
++
++        for dataset in val:
++            dataset: Dataset
++            print(f"Validation dataset size: {len(dataset.manifest.records)}")
++
++        # Create wrapper datasets
++        self._train_set = TrainingDataset(
++            datasets=train,
++            samples_per_epoch=cfg.samples_per_epoch,
++            max_atoms=cfg.max_atoms,
++            max_tokens=cfg.max_tokens,
++            max_seqs=cfg.max_seqs,
++            pad_to_max_atoms=cfg.pad_to_max_atoms,
++            pad_to_max_tokens=cfg.pad_to_max_tokens,
++            pad_to_max_seqs=cfg.pad_to_max_seqs,
++            symmetries=symmetries,
++            canonicals=canonicals,
++            atoms_per_window_queries=cfg.atoms_per_window_queries,
++            min_dist=cfg.min_dist,
++            max_dist=cfg.max_dist,
++            num_bins=cfg.num_bins,
++            overfit=cfg.overfit,
++            binder_pocket_conditioned_prop=cfg.train_binder_pocket_conditioned_prop,
++            contact_conditioned_prop=cfg.contact_conditioned_prop,
++            binder_pocket_cutoff_min=cfg.binder_pocket_cutoff_min,
++            binder_pocket_cutoff_max=cfg.binder_pocket_cutoff_max,
++            binder_pocket_sampling_geometric_p=cfg.binder_pocket_sampling_geometric_p,
++            return_symmetries=cfg.return_train_symmetries,
++            compute_affinity=cfg.compute_affinity,
++            embeddings_dir=Path(cfg.embeddings_dir) if cfg.embeddings_dir else None,
++        )
++        self._val_set = ValidationDataset(
++            datasets=train if cfg.overfit is not None else val,
++            seed=cfg.random_seed,
++            max_atoms=cfg.max_atoms,
++            max_tokens=cfg.max_tokens,
++            max_seqs=cfg.max_seqs,
++            pad_to_max_atoms=cfg.pad_to_max_atoms,
++            pad_to_max_tokens=cfg.pad_to_max_tokens,
++            pad_to_max_seqs=cfg.pad_to_max_seqs,
++            symmetries=symmetries,
++            canonicals=canonicals,
++            atoms_per_window_queries=cfg.atoms_per_window_queries,
++            min_dist=cfg.min_dist,
++            max_dist=cfg.max_dist,
++            num_bins=cfg.num_bins,
++            overfit=cfg.overfit,
++            crop_validation=cfg.crop_validation,
++            return_symmetries=cfg.return_val_symmetries,
++            binder_pocket_conditioned_prop=cfg.val_binder_pocket_conditioned_prop,
++            contact_conditioned_prop=cfg.contact_conditioned_prop,
++            binder_pocket_cutoff_min=cfg.binder_pocket_cutoff_min,
++            binder_pocket_cutoff_max=cfg.binder_pocket_cutoff_max,
++            compute_affinity=cfg.compute_affinity,
++            embeddings_dir=Path(cfg.embeddings_dir) if cfg.embeddings_dir else None,
++        )
++
++        # Store for validation group mapping (needed for Boltz2 validators)
++        self.val_group_mapper = {}
++
++    def setup(self, stage: Optional[str] = None) -> None:
++        """Run the setup for the DataModule.
++
++        Parameters
++        ----------
++        stage : str, optional
++            The stage, one of 'fit', 'validate', 'test'.
++
++        """
++        return
++
++    def train_dataloader(self) -> DataLoader:
++        """Get the training dataloader.
++
++        Returns
++        -------
++        DataLoader
++            The training dataloader.
++
++        """
++        return DataLoader(
++            self._train_set,
++            batch_size=self.cfg.batch_size,
++            num_workers=self.cfg.num_workers,
++            pin_memory=self.cfg.pin_memory,
++            shuffle=False,
++            collate_fn=collate,
++        )
++
++    def val_dataloader(self) -> DataLoader:
++        """Get the validation dataloader.
++
++        Returns
++        -------
++        DataLoader
++            The validation dataloader.
++
++        """
++        return DataLoader(
++            self._val_set,
++            batch_size=self.cfg.val_batch_size,
++            num_workers=self.cfg.num_workers,
++            pin_memory=self.cfg.pin_memory,
++            shuffle=False,
++            collate_fn=collate,
++        )
+diff -ruN a/data/parse/schema.py b/data/parse/schema.py
+--- a/data/parse/schema.py	2026-06-16 09:56:22.880043000 +0200
++++ b/data/parse/schema.py	2026-08-20 17:08:43.458987806 +0200
+@@ -1,5 +1,5 @@
+ from collections.abc import Mapping
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ from pathlib import Path
+ from typing import Optional
+ 
+@@ -9,7 +9,7 @@
+ from chembl_structure_pipeline.exclude_flag import exclude_flag
+ from chembl_structure_pipeline.standardizer import standardize_mol
+ from rdkit import Chem, rdBase
+-from rdkit.Chem import AllChem, HybridizationType
++from rdkit.Chem import AllChem, Descriptors, HybridizationType
+ from rdkit.Chem.MolStandardize import rdMolStandardize
+ from rdkit.Chem.rdchem import BondStereo, Conformer, Mol
+ from rdkit.Chem.rdDistGeom import GetMoleculeBoundsMatrix
+@@ -148,7 +148,7 @@
+     planar_ring_5_constraints: Optional[list[ParsedPlanarRing5Constraint]] = None
+     planar_ring_6_constraints: Optional[list[ParsedPlanarRing6Constraint]] = None
+ 
+-
++# MODIFICATION: Extended ParsedChain for affinity training data
+ @dataclass(frozen=True)
+ class ParsedChain:
+     """A parsed chain object."""
+@@ -160,6 +160,12 @@
+     sequence: Optional[str] = None
+     affinity: Optional[bool] = False
+     affinity_mw: Optional[float] = None
++    # NEW FIELDS:
++    affinity_value: Optional[float] = None
++    affinity_is_binder: Optional[int] = None
++    affinity_assay_id: Optional[str] = None
++    affinity_measurement_type: Optional[str] = None
++    affinity_confidence: float = 1.0
+ 
+ 
+ @dataclass(frozen=True)
+@@ -851,6 +857,27 @@
+                 res_idx=res_idx,
+                 drop_leaving_atoms=True,
+             )
++            # RESIDUE-ENCODING PATCH: parse_ccd_residue hardcodes
++            # atom_center = atom_disto = 0, which is harmless for a NONPOLYMER
++            # (its atoms are their own tokens) but wrong for a modified residue
++            # inside a polymer, where those indices become the token's center and
++            # distogram reference atoms. Atom 0 is normally the backbone N, so an
++            # NCAA lands ~2.4 A off the CB reference its canonical neighbours use
++            # and its side chain is invisible to the affinity distogram. Remap to
++            # CA / CB by name, matching const.res_to_center_atom / res_to_disto_atom.
++            names = [a.name for a in residue.atoms]
++
++            def _pick(*cands: str, _names: list[str] = names) -> int:
++                for c in cands:
++                    if c in _names:
++                        return _names.index(c)
++                return 0
++
++            residue = replace(
++                residue,
++                atom_center=_pick("CA", "C1'", "N"),
++                atom_disto=_pick("CB", "CA", "C1'", "N"),
++            )
+             parsed.append(residue)
+             continue
+ 
+@@ -1042,8 +1069,10 @@
+         for chain_name in chain_names:
+             chain_name_to_entity_type[chain_name] = entity_type
+ 
++    # MODIFICATION: Parse affinity properties from YAML
+     # Check if any affinity ligand is present
+     affinity_ligands = set()
++    affinity_properties = {}
+     properties = schema.get("properties", [])
+     if properties and not boltz_2:
+         msg = "Affinity prediction is only supported for Boltz2!"
+@@ -1062,14 +1091,27 @@
+                 msg = f"Could not find binder with name {binder} in the input!"
+                 raise ValueError(msg)
+ 
+-            if chain_name_to_entity_type[binder] != "ligand":
++            # RESIDUE-ENCODING PATCH: allow a polymer chain (peptide binder) as the
++            # affinity binder, not just a NONPOLYMER ligand. Upstream restricts this
++            # to "ligand"; the affinity module itself is chain-agnostic (it keys off
++            # affinity_token_mask), so the restriction is a parser policy, not a
++            # model constraint.
++            if chain_name_to_entity_type[binder] not in ("ligand", "protein"):
+                 msg = (
+-                    f"Chain {binder} is not a ligand! "
+-                    "Affinity is currently only supported for ligands."
++                    f"Chain {binder} is not a ligand or protein! "
++                    "Affinity is supported for ligands and (patched) protein chains."
+                 )
+                 raise ValueError(msg)
+ 
+             affinity_ligands.add(binder)
++            # NEW: Extract affinity training data from YAML
++            affinity_properties[binder] = {
++                "value": prop["affinity"].get("value"),
++                "is_binder": prop["affinity"].get("is_binder"),
++                "assay_id": prop["affinity"].get("assay_id"),
++                "measurement_type": prop["affinity"].get("measurement_type"),
++                "confidence": prop["affinity"].get("confidence", 1.0),
++            }
+ 
+     # Check only one affinity ligand is present
+     if len(affinity_ligands) > 1:
+@@ -1104,6 +1146,20 @@
+             raise ValueError(msg)
+         else:
+             affinity = False
++        # MODIFICATION: Extract affinity properties for current chain to get ground truth values from affinity_properties dictionary
++        # NEW: Get affinity training data for this chain
++        affinity_value = None
++        affinity_is_binder = None
++        affinity_assay_id = None
++        affinity_measurement_type = None
++        affinity_confidence = 1.0
++        if affinity and len(ids) == 1:
++            chain_props = affinity_properties.get(ids[0], {})
++            affinity_value = chain_props.get("value")
++            affinity_is_binder = chain_props.get("is_binder")
++            affinity_assay_id = chain_props.get("assay_id")
++            affinity_measurement_type = chain_props.get("measurement_type")
++            affinity_confidence = chain_props.get("confidence", 1.0)
+ 
+         # Ensure all the items share the same msa
+         msa = -1
+@@ -1181,6 +1237,22 @@
+                 mol_dir=mol_dir,
+             )
+ 
++            # RESIDUE-ENCODING PATCH: mark a polymer chain as the affinity binder.
++            # MW = sum of per-residue CCD molecular weights minus one water per
++            # peptide bond (one extra if the chain is head-to-tail cyclic).
++            # NOTE: the Boltz-2 MW correction coefficients were fitted on drug-like
++            # ligands; --affinity-mw-correction should stay OFF for peptide binders.
++            if affinity:
++                mw = 0.0
++                for code in seq:
++                    res_mol = get_mol(code, ccd, mol_dir)
++                    mw += Descriptors.MolWt(res_mol)
++                n_bonds = len(seq) if cyclic else max(len(seq) - 1, 0)
++                mw -= 18.01528 * n_bonds
++                parsed_chain = replace(
++                    parsed_chain, affinity=True, affinity_mw=float(mw)
++                )
++
+         # Parse a non-polymer
+         elif (entity_type == "ligand") and "ccd" in (items[0][entity_type]):
+             seq = items[0][entity_type]["ccd"]
+@@ -1199,14 +1271,14 @@
+                 ref_mol = get_mol(code, ccd, mol_dir)
+ 
+                 if affinity:
+-                    affinity_mw = AllChem.Descriptors.MolWt(ref_mol)
++                    affinity_mw = Descriptors.MolWt(ref_mol)
+ 
+                     # Add error and warning messaging when computing affinity with ligands too large
+-                    # PATCHED (ppikb pipeline): soften the >128-atom hard reject to a warning so
+-                    # larger peptide ligands are still scored. Original raised ValueError here.
+                     if ref_mol.GetNumAtoms() > 128:
++                        # PATCHED (run_001, matches ppikb pipeline): soften the >128-atom hard reject to a
++                        # warning so larger peptide ligands are still processed. Original raised ValueError here.
+                         print("WARNING (patched): ligand for affinity has more than 128 atoms; "
+-                              "scoring anyway (outside the affinity module's supported range).")
++                              "processing anyway (outside the affinity module's supported range).")
+                     elif ref_mol.GetNumAtoms() > 56:
+                         print("WARNING: the ligand used for affinity calculation is larger than 56 heavy-atoms, which "
+                               "was the maximum during training, therefore the affinity output might be inaccurate.")
+@@ -1218,7 +1290,7 @@
+                     res_idx=res_idx,
+                 )
+                 residues.append(residue)
+-
++            # MODIFICATION: Pass affinity training data to ParsedChain (CCD ligands)
+             # Create multi ligand chain
+             parsed_chain = ParsedChain(
+                 entity=entity_id,
+@@ -1228,6 +1300,12 @@
+                 sequence=None,
+                 affinity=affinity,
+                 affinity_mw=affinity_mw,
++                # NEW: Affinity training fields
++                affinity_value=affinity_value,
++                affinity_is_binder=affinity_is_binder,
++                affinity_assay_id=affinity_assay_id,
++                affinity_measurement_type=affinity_measurement_type,
++                affinity_confidence=affinity_confidence,
+             )
+ 
+             assert not items[0][entity_type].get("cyclic", False), (
+@@ -1265,16 +1343,16 @@
+ 
+             if affinity:
+                 # Add error and warning messaging when computing affinity with ligands too large
+-                # PATCHED (ppikb pipeline): soften the >128-atom hard reject to a warning so
+-                # larger peptide ligands are still scored. Original raised ValueError here.
+                 if mol_no_h.GetNumAtoms() > 128:
++                    # PATCHED (run_001, matches ppikb pipeline): soften the >128-atom hard reject to a
++                    # warning so larger peptide ligands are still processed. Original raised ValueError here.
+                     print("WARNING (patched): ligand for affinity has more than 128 atoms; "
+-                          "scoring anyway (outside the affinity module's supported range).")
++                          "processing anyway (outside the affinity module's supported range).")
+                 elif mol_no_h.GetNumAtoms() > 56:
+                     print("WARNING: the ligand used for affinity calculation is larger than 56 heavy-atoms, "
+                           "which was the maximum during training, therefore the affinity output might be inaccurate.")
+ 
+-            affinity_mw = AllChem.Descriptors.MolWt(mol_no_h) if affinity else None
++            affinity_mw = Descriptors.MolWt(mol_no_h) if affinity else None
+             extra_mols[f"LIG{ligand_id}"] = mol_no_h
+             residue = parse_ccd_residue(
+                 name=f"LIG{ligand_id}",
+@@ -1283,6 +1361,7 @@
+             )
+ 
+             ligand_id += 1
++            # MODIFICATION 5: Pass affinity training data to ParsedChain (SMILES ligands)
+             parsed_chain = ParsedChain(
+                 entity=entity_id,
+                 residues=[residue],
+@@ -1291,6 +1370,12 @@
+                 sequence=None,
+                 affinity=affinity,
+                 affinity_mw=affinity_mw,
++                # NEW: Affinity training fields
++                affinity_value=affinity_value,
++                affinity_is_binder=affinity_is_binder,
++                affinity_assay_id=affinity_assay_id,
++                affinity_measurement_type=affinity_measurement_type,
++                affinity_confidence=affinity_confidence,
+             )
+ 
+             assert not items[0][entity_type].get("cyclic", False), (
+@@ -1358,11 +1443,17 @@
+         if chain.affinity and affinity_info is not None:
+             msg = "Cannot compute affinity for multiple ligands!"
+             raise ValueError(msg)
+-
++        # MODIFICATION: Construct AffinityInfo with training data
+         if chain.affinity:
+             affinity_info = AffinityInfo(
+                 chain_id=asym_id,
+                 mw=chain.affinity_mw,
++                # NEW: Pass training data to AffinityInfo
++                value=chain.affinity_value,
++                is_binder=chain.affinity_is_binder,
++                assay_id=chain.affinity_assay_id,
++                measurement_type=chain.affinity_measurement_type,
++                confidence=chain.affinity_confidence,
+             )
+ 
+         # Find all copies of this chain in the assembly
+diff -ruN a/data/sample/assay_group.py b/data/sample/assay_group.py
+--- a/data/sample/assay_group.py	1970-01-01 01:00:00.000000000 +0100
++++ b/data/sample/assay_group.py	2026-08-19 11:54:17.079241796 +0200
+@@ -0,0 +1,140 @@
++from collections import defaultdict
++
++import numpy as np
++from dataclasses import replace
++from typing import Iterator, List
++
++from numpy.random import RandomState
++
++from boltz.data.sample.sampler import Sample, Sampler
++from boltz.data.types import Record
++
++
++class AssayGroupSampler(Sampler):
++    """Emit records in same-assay runs so a batch can contain comparable pairs.
++
++    Why this exists
++    ---------------
++    The pairwise ranking loss (``PairwiseDifferenceLoss``) groups the batch by
++    ``assay_id`` and only forms pairs *within* a group. With ``RandomSampler`` and
++    450 assays over ~3.3k records, the chance that two independently drawn rows
++    share an assay is ~0.2 %, so the pairwise term is ~0 on essentially every
++    step no matter how large its weight. Raising ``batch_size`` alone does not
++    fix that -- the batch has to be *built* out of same-assay rows.
++
++    How it works
++    ------------
++    ``BoltzTrainingDataset.__getitem__`` pulls ``next(iterator)`` once per item and
++    the DataLoader collects ``batch_size`` consecutive items into a batch, so an
++    iterator that yields assay-contiguous runs of length ``group_size`` fills each
++    batch from one assay.
++
++    Set ``group_size`` equal to ``batch_size``. Assays smaller than ``group_size``
++    are emitted whole and the run is topped up from a different assay -- those
++    extra rows simply do not pair, which is correct rather than merely tolerated.
++
++    Requires ``num_workers = 0``
++    ----------------------------
++    The grouping lives in iterator order, and each DataLoader worker gets its own
++    copy of the dataset and therefore its own iterator. With ``num_workers > 0``
++    the workers would run independent (and, absent per-worker seeding, identical)
++    streams. The affinity config already sets ``num_workers: 0``; keep it there.
++
++    Parameters
++    ----------
++    group_size : int
++        Consecutive records drawn from one assay. Match it to ``batch_size``.
++    singleton_prob : float
++        Probability of emitting one record drawn uniformly at random instead of
++        starting a new assay run. Keeps rows in assays smaller than
++        ``group_size`` -- and any absolute-loss-only signal -- from being starved.
++    """
++
++    def __init__(self, group_size: int = 5, singleton_prob: float = 0.0,
++                 iqr_weighted: bool = True, min_iqr: float = 0.0) -> None:
++        self.group_size = max(1, int(group_size))
++        self.singleton_prob = float(singleton_prob)
++        self.iqr_weighted = bool(iqr_weighted)
++        self.min_iqr = float(min_iqr)
++
++    @staticmethod
++    def _assay_of(record: Record) -> str:
++        aff = getattr(record, "affinity", None)
++        aid = getattr(aff, "assay_id", None) if aff is not None else None
++        # None/'' would collapse every unlabelled row into one giant pseudo-assay
++        # and produce meaningless "pairs"; give each its own bucket instead.
++        return aid if aid else f"__none__{record.id}"
++
++    def sample(self, records: List[Record], random: RandomState) -> Iterator[Sample]:
++        """Sample records infinitely, in same-assay runs.
++
++        Follows Boltz-2 Algorithm 4 ("Activity Cliff Sampler", appendix C.2.4):
++        pick an assay with probability proportional to its interquartile range of
++        affinity values, then draw B complexes from it. Weighting by IQR is the
++        paper's mechanism for "emphasising high-contrast assays that provide
++        valuable learning signals" -- an assay whose members all measured the same
++        potency contributes a pairwise target of ~0 and teaches nothing.
++        """
++        by_assay: dict[str, list[int]] = defaultdict(list)
++        for i, record in enumerate(records):
++            by_assay[self._assay_of(record)].append(i)
++
++        def value(i: int) -> float:
++            aff = getattr(records[i], "affinity", None)
++            v = getattr(aff, "value", None) if aff is not None else None
++            return float(v) if v is not None else 0.0
++
++        assays, weights = [], []
++        for a, idx in by_assay.items():
++            if len(idx) < 2:          # cannot form a pair, so it cannot rank
++                continue
++            vals = sorted(value(i) for i in idx)
++            n = len(vals)
++            q1 = vals[int(0.25 * (n - 1))]
++            q3 = vals[int(0.75 * (n - 1))]
++            iqr = abs(q3 - q1)
++            if iqr < self.min_iqr:
++                continue
++            assays.append(a)
++            weights.append(iqr if self.iqr_weighted else 1.0)
++
++        if not assays:                # degenerate dataset: fall back to uniform
++            assays = list(by_assay)
++            weights = [1.0] * len(assays)
++
++        w = np.asarray(weights, dtype=float)
++        if w.sum() <= 0:              # every assay flat -> uniform rather than /0
++            w = np.ones_like(w)
++        w = w / w.sum()
++
++        def emit(index: int) -> Sample:
++            record = records[index]
++            chains = [c for c in record.chains if c.valid]
++            interfaces = [i for i in record.interfaces if i.valid]
++            return Sample(record=replace(record, chains=chains, interfaces=interfaces))
++
++        while True:
++            if self.group_size == 1 or (
++                self.singleton_prob > 0 and random.random_sample() < self.singleton_prob
++            ):
++                yield emit(random.randint(0, len(records)))
++                continue
++
++            # Fill one batch. An assay smaller than group_size is emitted whole and
++            # the remainder is topped up from ANOTHER assay -- so the batch holds
++            # two pairable groups instead of unpairable singletons.
++            run: list[int] = []
++            guard = 0
++            while len(run) < self.group_size and guard < 16:
++                guard += 1
++                a = assays[random.choice(len(assays), p=w)]
++                members = by_assay[a]
++                take = min(self.group_size - len(run), len(members))
++                if take < 2 and len(run) + len(members) < self.group_size:
++                    continue          # a lone row would not pair with anything
++                chosen = random.choice(len(members), take, replace=False)
++                run.extend(members[c] for c in chosen)
++            while len(run) < self.group_size:
++                run.append(random.randint(0, len(records)))
++            for index in run:
++                yield emit(index)
+diff -ruN a/data/types.py b/data/types.py
+--- a/data/types.py	2026-06-12 10:40:20.790598200 +0200
++++ b/data/types.py	2026-07-01 15:24:33.452354477 +0200
+@@ -560,13 +560,20 @@
+     force: bool = False
+     threshold: Optional[float] = float("inf")
+ 
+-
+-@dataclass(frozen=True)
++# MODIFICATION: Extended AffinityInfo
++# @dataclass(frozen=True)
++@dataclass
+ class AffinityInfo:
+     """AffinityInfo datatype."""
+ 
+     chain_id: int
+     mw: float
++    # NEW FIELDS:
++    value: Optional[float] = None
++    is_binder: Optional[int] = None
++    assay_id: Optional[str] = None
++    measurement_type: Optional[str] = None
++    confidence: float = 1.0
+ 
+ 
+ @dataclass(frozen=True)
+diff -ruN a/main.py b/main.py
+--- a/main.py	2026-06-12 10:40:20.789598000 +0200
++++ b/main.py	2026-08-18 14:56:58.000991608 +0200
+@@ -1399,6 +1399,17 @@
+             msa_args=asdict(msa_args),
+             steering_args=asdict(steering_args),
+             affinity_mw_correction=affinity_mw_correction,
++            # A checkpoint produced by affinity-only fine-tuning stores
++            # run_trunk_and_structure=False / skip_run_structure=True /
++            # confidence_prediction=False in its hparams (that is the whole point
++            # of the fine-tune config).  Without these three overrides, loading
++            # such a checkpoint here yields a model that never runs the trunk or
++            # the diffusion module, so `boltz predict` returns zeros.  Upstream
++            # Boltz2_affinity carries these; they were lost when this tree was
++            # rebased onto current upstream boltz.  Do not remove.
++            run_trunk_and_structure=True,
++            skip_run_structure=False,
++            confidence_prediction=True,
+         )
+         model_module.eval()
+ 
+diff -ruN a/model/loss/affinity.py b/model/loss/affinity.py
+--- a/model/loss/affinity.py	1970-01-01 01:00:00.000000000 +0100
++++ b/model/loss/affinity.py	2026-08-21 15:00:04.443864893 +0200
+@@ -0,0 +1,533 @@
++"""
++This module implements the loss functions described in the Boltz-2 paper:
++- Huber loss for continuous affinity values (both absolute and pairwise)
++- Focal loss for binary binder/decoy classification
++- Pairwise difference loss within assays for relative ranking
++"""
++
++import torch
++import torch.nn as nn
++import torch.nn.functional as F
++from typing import Optional, Dict, Tuple
++from itertools import combinations
++
++
++class FocalLoss(nn.Module):
++    """
++    Focal Loss for binary classification with class imbalance.
++
++    FL(p_t) = -alpha_t * (1 - p_t)^gamma * log(p_t)
++
++    This addresses the class imbalance between binders and decoys
++    by down-weighting easy examples.
++    """
++
++    def __init__(
++            self,
++            alpha: float = 0.25,
++            gamma: float = 2.0,
++            reduction: str = 'mean'
++    ):
++        """
++        Args:
++            alpha: Weighting factor for the positive class (binders)
++            gamma: Focusing parameter - higher values focus more on hard examples
++        """
++        super().__init__()
++        self.alpha = alpha
++        self.gamma = gamma
++        self.reduction = reduction
++
++    def forward(
++            self,
++            logits: torch.Tensor,
++            targets: torch.Tensor,
++            mask: Optional[torch.Tensor] = None,
++            weights: Optional[torch.Tensor] = None
++    ) -> torch.Tensor:
++        """
++        Args:
++            logits: [B]
++            targets: [B]
++            mask: [B]
++            weights: [B]
++        """
++        probs = torch.sigmoid(logits)
++
++        # Compute cross-entropy
++        ce_loss = F.binary_cross_entropy_with_logits(
++            logits, targets, reduction='none'
++        )
++
++        # Compute focal weight
++        p_t = probs * targets + (1 - probs) * (1 - targets)
++        focal_weight = (1 - p_t) ** self.gamma
++
++        # Apply alpha weighting
++        alpha_t = self.alpha * targets + (1 - self.alpha) * (1 - targets)
++
++        loss = alpha_t * focal_weight * ce_loss
++
++        # Apply mask
++        if mask is not None:
++            loss = loss * mask.float()
++
++        # Apply sample weights
++        if weights is not None:
++            loss = loss * weights
++
++        if self.reduction == 'none':
++            return loss
++        elif self.reduction == 'sum':
++            return loss.sum()
++        else:  # mean
++            if mask is not None:
++                return loss.sum() / (mask.sum().clamp(min=1))
++            return loss.mean()
++
++
++class HuberAffinityLoss(nn.Module):
++    """
++    Huber loss for robust affinity regression.
++    """
++
++    def __init__(
++            self,
++            delta: float = 0.5,
++            reduction: str = 'mean'
++    ):
++        """
++        Args:
++            delta: Threshold at which to switch from quadratic to linear loss
++        """
++        super().__init__()
++        self.delta = delta
++        self.reduction = reduction
++
++    def forward(
++            self,
++            predictions: torch.Tensor,
++            targets: torch.Tensor,
++            mask: Optional[torch.Tensor] = None,
++            weights: Optional[torch.Tensor] = None
++    ) -> torch.Tensor:
++        """
++        Compute Huber loss.
++
++        Args:
++            predictions: [B]
++            targets: [B]
++            mask: [B]
++            weights: [B]
++        """
++        loss = F.huber_loss(
++            predictions, targets,
++            reduction='none',
++            delta=self.delta
++        )
++
++        if mask is not None:
++            loss = loss * mask.float()
++
++        if weights is not None:
++            loss = loss * weights
++
++        if self.reduction == 'none':
++            return loss
++        elif self.reduction == 'sum':
++            return loss.sum()
++        else:  # mean
++            if mask is not None:
++                return loss.sum() / (mask.sum().clamp(min=1))
++            return loss.mean()
++
++
++class PairwiseDifferenceLoss(nn.Module):
++    """
++    Pairwise difference loss for relative affinity ranking within assays.
++
++    As described in the Boltz-2 paper, this loss computes differences between
++    pairs of compounds within the same assay if assay id is given in the input yaml files.
++
++    - Relative rankings are more robust than absolute values across assays
++    """
++    def __init__(
++            self,
++            delta: float = 1.0,
++            max_pairs_per_assay: int = 50,
++            reduction: str = 'mean',
++            mode: str = 'huber',
++            min_gap: float = 0.0,
++            margin: float = 1.0,
++            weight_clamp: float = 3.0,
++    ):
++        """
++        Args:
++            delta: Huber loss threshold
++            max_pairs_per_assay: Maximum pairs to sample per assay to limit compute
++            reduction: 'none', 'mean', or 'sum'
++            mode: how a pair is scored --
++                'huber'     Huber on the magnitude of the difference (shipped default)
++                'ranknet'   logistic on the SIGN only
++                'ranknet_w' logistic on the sign, weighted by |target gap|
++                'hinge'     max(0, margin - sign * pred_diff)
++            min_gap: drop pairs whose true difference is smaller than this.
++                Measured replicate spread here is ~0.25 log units, so pairs below
++                that are ordering noise; AbRank (arXiv 2506.17857) uses 1.0.
++            margin: separation demanded by 'hinge'
++            weight_clamp: cap on the |gap| weight in 'ranknet_w', so one wild
++                label cannot dominate -- the same bounded-influence trick that
++                makes Huber outlier-robust.
++        """
++        super().__init__()
++        self.huber = HuberAffinityLoss(delta=delta, reduction='none')
++        self.max_pairs_per_assay = max_pairs_per_assay
++        self.reduction = reduction
++        self.mode = mode
++        self.min_gap = min_gap
++        self.margin = margin
++        self.weight_clamp = weight_clamp
++
++    def _pair_loss(self, pred_diff, target_diff):
++        """Score one pair. Returns a [1] tensor."""
++        if self.mode == 'huber':
++            return self.huber(pred_diff.unsqueeze(0), target_diff.unsqueeze(0))
++        sign = torch.sign(target_diff).unsqueeze(0)
++        pd = pred_diff.unsqueeze(0)
++        if self.mode == 'ranknet':
++            return F.softplus(-sign * pd)
++        if self.mode == 'ranknet_w':
++            w = target_diff.abs().clamp(max=self.weight_clamp).unsqueeze(0)
++            return w * F.softplus(-sign * pd)
++        if self.mode == 'hinge':
++            return F.relu(self.margin - sign * pd)
++        raise ValueError(f"unknown pairwise mode: {self.mode}")
++
++    def _listwise(self, predictions, targets, indices):
++        """ListNet: match the softmax distribution over an assay's rows.
++
++        Scores the whole group at once instead of pair by pair, so it sees the
++        full ordering rather than N(N-1)/2 independent binary questions.
++        Labels are lower-is-better here (value = 6 - pAff), hence the negation."""
++        sel = torch.tensor(indices, device=predictions.device)
++        p = F.log_softmax(-predictions[sel], dim=0)
++        t = F.softmax(-targets[sel], dim=0)
++        return -(t * p).sum().unsqueeze(0)
++
++    def forward(
++            self,
++            predictions: torch.Tensor,
++            targets: torch.Tensor,
++            assay_ids: list,
++            mask: Optional[torch.Tensor] = None,
++            weights: Optional[torch.Tensor] = None
++    ) -> torch.Tensor:
++        """
++        Args:
++            predictions: [B]
++            targets: [B]
++            assay_ids: List of assay identifiers for grouping
++            mask: [B]
++            weights: [B]
++        """
++        device = predictions.device
++
++        # Group indices by assay
++        assay_groups: Dict[str, list] = {}
++        for i, aid in enumerate(assay_ids):
++            if aid is None:
++                continue
++            if mask is not None and not mask[i]:
++                continue
++            if aid not in assay_groups:
++                assay_groups[aid] = []
++            assay_groups[aid].append(i)
++
++        # Compute pairwise losses
++        all_pair_losses = []
++        all_pair_weights = []
++
++        for assay_id, indices in assay_groups.items():
++            if len(indices) < 2:
++                continue
++
++            if self.mode == 'listwise':
++                all_pair_losses.append(self._listwise(predictions, targets, indices))
++                if weights is not None:
++                    all_pair_weights.append(weights[torch.tensor(indices,
++                                            device=device)].mean())
++                else:
++                    all_pair_weights.append(torch.tensor(1.0, device=device))
++                continue
++
++            # Generate pairs (limit to max_pairs_per_assay)
++            pairs = list(combinations(indices, 2))
++            if len(pairs) > self.max_pairs_per_assay:
++                print("The number of pairs is more than the maximum allowed")
++                # Random subsample
++                perm = torch.randperm(len(pairs))[:self.max_pairs_per_assay]
++                pairs = [pairs[i] for i in perm.tolist()]
++
++            for i, j in pairs:
++                # Predicted difference
++                pred_diff = predictions[i] - predictions[j]
++                # Target difference
++                target_diff = targets[i] - targets[j]
++
++                # Pairs closer together than the assay's own reproducibility
++                # carry no orderable information -- including them trains the
++                # model to fit measurement noise.
++                if self.min_gap > 0 and target_diff.abs().item() < self.min_gap:
++                    continue
++
++                pair_loss = self._pair_loss(pred_diff, target_diff)
++                all_pair_losses.append(pair_loss)
++
++                # Average weights of the pair
++                if weights is not None:
++                    pair_weight = (weights[i] + weights[j]) / 2
++                else:
++                    pair_weight = torch.tensor(1.0, device=device)
++                all_pair_weights.append(pair_weight)
++
++        if len(all_pair_losses) == 0:
++            return torch.tensor(0.0, device=device, requires_grad=True)
++
++        # Each entry of all_pair_losses is shape [1] and each weight is a
++        # scalar, so a naive stack gives [N,1] and [N]. Multiplying those
++        # broadcasts into an [N,N] outer product, and the 'mean' reduction below
++        # then returns the SUM over pairs -- silently scaling the pairwise term
++        # by the number of pairs in the batch (1..6 at batch size 4) and making
++        # its effective weight depend on batch composition. Flatten first.
++        pair_losses = torch.stack(all_pair_losses).reshape(-1)
++        pair_weights = torch.stack(all_pair_weights).reshape(-1)
++
++        weighted_losses = pair_losses * pair_weights
++
++        if self.reduction == 'none':
++            return weighted_losses
++        elif self.reduction == 'sum':
++            return weighted_losses.sum()
++        else:  # mean
++            return weighted_losses.sum() / pair_weights.sum().clamp(min=1e-8)
++
++def center_by_assay(values: torch.Tensor, assay_ids: list,
++                    mask: Optional[torch.Tensor] = None) -> torch.Tensor:
++    """
++    Subtract each assay's own mean from `values`.
++
++    Why this exists: the plain absolute loss can be reduced by learning an
++    assay's overall level -- effectively "which target is this" -- without ever
++    ranking the peptides inside it. In this project that shortcut is measurable:
++    between-assay r held at 0.25-0.29 across five epochs while the within-assay
++    ranking r fell 0.202 -> 0.062. Centring both prediction and label by assay
++    removes that component from the objective, so the only way left to reduce
++    the loss is to order rows correctly within their assay.
++
++    Rows in a singleton assay centre to exactly zero and therefore contribute no
++    gradient -- which is correct, they carry no ranking information.
++    """
++    out = values.clone()
++    groups: Dict[str, list] = {}
++    for i, aid in enumerate(assay_ids):
++        if aid is None:
++            continue
++        if mask is not None and not mask[i]:
++            continue
++        groups.setdefault(aid, []).append(i)
++    for idx in groups.values():
++        if len(idx) < 2:
++            out[idx[0]] = values[idx[0]] * 0.0
++            continue
++        sel = torch.tensor(idx, device=values.device)
++        out[sel] = values[sel] - values[sel].mean()
++    return out
++
++
++# Main affinity loss function
++
++def affinity_loss(
++        output: Dict[str, torch.Tensor],
++        feats: Dict[str, torch.Tensor],
++        # Loss component weights
++        absolute_weight: float = 1.0,
++        pairwise_weight: float = 2.0,
++        binary_weight: float = 1.0,
++        # Huber loss parameters
++        huber_delta: float = 0.5,
++        # Focal loss parameters
++        focal_alpha: float = 0.25,
++        focal_gamma: float = 2.0,
++        # Pairwise loss parameters
++        max_pairs_per_assay: int = 50,
++        apply_mw_correction: bool = False,  # Disabled by default for training
++        # Pairwise shape / pair selection
++        pairwise_mode: str = 'huber',
++        pairwise_min_gap: float = 0.0,
++        pairwise_margin: float = 1.0,
++        # Anti-collapse: one-sided penalty when the batch's predictions stop
++        # spreading out (VICReg-style variance hinge). Costs exactly zero while
++        # the model is healthy; only bites once it starts predicting a constant.
++        variance_floor: float = 0.0,
++        variance_weight: float = 1.0,
++        # Remove the assay's mean level from both sides before scoring, so no
++        # loss term can be reduced by learning "which assay is this".
++        center_targets_by_assay: bool = False,
++) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
++    """
++    Args:
++        output: Model output dict containing:
++            - "affinity_pred_value": [B, 1] Predicted affinity values
++            - "affinity_logits_binary": [B, 1] Binary classification logits (optional)
++        feats: Batch features dict containing:
++            - "affinity_target_value": [B] Ground truth affinity
++            - "affinity_target_mask": [B] Mask for valid affinity labels
++            - "binary_target": [B] Binary labels (optional)
++            - "binary_target_mask": [B] Mask for valid binary labels (optional)
++            - "affinity_mw": [B] Molecular weights
++            - "assay_id": [B] or list - Assay identifiers (optional)
++            - "sample_weight": [B] Confidence weights (optional)
++    """
++    device = list(output.values())[0].device
++    loss_dict = {}
++    total_loss = torch.tensor(0.0, device=device, requires_grad=True)
++
++    if "affinity_pred_value" not in output:
++        print("No affinity prediction value was found: returning affinity loss as zero")
++        loss_dict['affinity_absolute_loss'] = torch.tensor(0.0, device=device)
++        loss_dict['affinity_pairwise_loss'] = torch.tensor(0.0, device=device)
++        loss_dict['affinity_binary_loss'] = torch.tensor(0.0, device=device)
++        loss_dict['affinity_total_loss'] = torch.tensor(0.0, device=device)
++        return total_loss, loss_dict
++
++    affinity_pred = output["affinity_pred_value"]
++    if affinity_pred.dim() > 1:
++        affinity_pred = affinity_pred.squeeze(-1)
++
++    binary_pred = output.get("affinity_logits_binary", None)
++    if binary_pred is not None and binary_pred.dim() > 1:
++        binary_pred = binary_pred.squeeze(-1)
++
++    # Extract ground truth from feats dict
++    affinity_targets = feats.get("affinity_target_value", torch.zeros_like(affinity_pred))
++    affinity_mask = feats.get("affinity_target_mask", torch.zeros_like(affinity_pred)).bool()
++
++    binary_targets = feats.get("binary_target", torch.zeros_like(affinity_pred))
++    binary_mask = feats.get("binary_target_mask", torch.zeros_like(affinity_pred)).bool()
++
++    # Get molecular weights
++    mw_raw = feats.get("affinity_mw", None)
++    if mw_raw is None:
++        mw = torch.ones_like(affinity_pred) * 300.0  # Default MW
++    elif isinstance(mw_raw, (list, tuple)):
++        mw = torch.tensor(mw_raw, device=device, dtype=affinity_pred.dtype)
++    else:
++        # Already a tensor
++        mw = mw_raw.to(device=device, dtype=affinity_pred.dtype)
++
++
++    # Handle assay_ids
++    assay_ids_raw = feats.get("assay_id", None)
++    if assay_ids_raw is not None:
++        if torch.is_tensor(assay_ids_raw):
++            # Convert tensor to list
++            assay_ids = [aid.item() if torch.is_tensor(aid) else aid for aid in assay_ids_raw]
++        elif isinstance(assay_ids_raw, (list, tuple)):
++            assay_ids = list(assay_ids_raw)
++        else:
++            # Single value
++            assay_ids = [assay_ids_raw]
++    else:
++        print("assay_ids not specified")
++        assay_ids = [None] * len(affinity_pred)
++
++    sample_weights = feats.get("sample_weight", None)
++    if sample_weights is not None and sample_weights.dim() == 0:
++        # Scalar weight, expand to batch size
++        sample_weights = sample_weights.expand(affinity_pred.shape[0])
++
++
++    # Apply MW correction
++    # pred_corrected = model_coef * pred + mw_coef * mw^0.3 + bias
++    if apply_mw_correction:
++        model_coef = 1.03525938
++        mw_coef = -0.59992683
++        bias = 2.83288489
++        mw_transformed = mw.clamp(min=1.0) ** 0.3  # MW^0.3
++        affinity_pred_corrected = (
++            model_coef * affinity_pred + mw_coef * mw_transformed + bias
++        )
++    else:
++        affinity_pred_corrected = affinity_pred
++
++    if center_targets_by_assay:
++        affinity_pred_corrected = center_by_assay(affinity_pred_corrected,
++                                                  assay_ids, affinity_mask)
++        affinity_targets = center_by_assay(affinity_targets,
++                                           assay_ids, affinity_mask)
++
++    # Initialize loss modules
++    absolute_loss_fn = HuberAffinityLoss(delta=huber_delta)
++    pairwise_loss_fn = PairwiseDifferenceLoss(
++        delta=huber_delta,
++        max_pairs_per_assay=max_pairs_per_assay,
++        mode=pairwise_mode,
++        min_gap=pairwise_min_gap,
++        margin=pairwise_margin,
++    )
++    binary_loss_fn = FocalLoss(alpha=focal_alpha, gamma=focal_gamma)
++
++    # 1. Absolute affinity loss
++    if affinity_mask.any():
++        abs_loss = absolute_loss_fn(
++            affinity_pred_corrected,
++            affinity_targets,
++            mask=affinity_mask,
++            weights=sample_weights
++        )
++        loss_dict['affinity_absolute_loss'] = abs_loss.detach()
++        total_loss = total_loss + absolute_weight * abs_loss
++    else:
++        loss_dict['affinity_absolute_loss'] = torch.tensor(0.0, device=device)
++
++    # 2. Pairwise difference loss (requires >= 2 samples with labels)
++    if affinity_mask.sum() >= 2:
++        pair_loss = pairwise_loss_fn(
++            affinity_pred_corrected,
++            affinity_targets,
++            assay_ids,
++            mask=affinity_mask,
++            weights=sample_weights
++        )
++        loss_dict['affinity_pairwise_loss'] = pair_loss.detach()
++        total_loss = total_loss + pairwise_weight * pair_loss
++    else:
++        loss_dict['affinity_pairwise_loss'] = torch.tensor(0.0, device=device)
++
++    # 2b. Variance floor (anti-collapse)
++    if variance_floor > 0 and affinity_mask.sum() >= 2:
++        sel = affinity_pred_corrected[affinity_mask]
++        # std over the labelled rows of this batch; hinge is one-sided so a
++        # healthy, well-spread batch contributes nothing to the gradient.
++        var_pen = F.relu(variance_floor - sel.std())
++        loss_dict['affinity_variance_penalty'] = var_pen.detach()
++        total_loss = total_loss + variance_weight * var_pen
++    else:
++        loss_dict['affinity_variance_penalty'] = torch.tensor(0.0, device=device)
++
++    # 3. Binary classification loss (if binary predictions available)
++    if binary_pred is not None and binary_mask.any():
++        bin_loss = binary_loss_fn(
++            binary_pred,
++            binary_targets,
++            mask=binary_mask,
++            weights=sample_weights
++        )
++        loss_dict['affinity_binary_loss'] = bin_loss.detach()
++        total_loss = total_loss + binary_weight * bin_loss
++    else:
++        loss_dict['affinity_binary_loss'] = torch.tensor(0.0, device=device)
++
++    loss_dict['affinity_total_loss'] = total_loss.detach()
++
++    return total_loss, loss_dict
+\ No newline at end of file
+diff -ruN a/model/models/boltz1.py b/model/models/boltz1.py
+--- a/model/models/boltz1.py	2026-06-12 10:40:20.797598100 +0200
++++ b/model/models/boltz1.py	2026-05-29 10:20:25.000000000 +0200
+@@ -508,7 +508,7 @@
+             )
+         else:
+             confidence_loss_dict = {
+-                "loss": torch.tensor(0.0).to(batch["token_index"].device),
++                "loss": torch.tensor(0.0, device=batch["token_index"].device),
+                 "loss_breakdown": {},
+             }
+ 
+diff -ruN a/model/models/boltz2.py b/model/models/boltz2.py
+--- a/model/models/boltz2.py	2026-06-12 10:40:20.798598000 +0200
++++ b/model/models/boltz2.py	2026-08-24 11:14:18.638342845 +0200
+@@ -1,4 +1,6 @@
++import csv
+ import gc
++from pathlib import Path
+ from typing import Any, Optional
+ 
+ import numpy as np
+@@ -19,6 +21,7 @@
+     confidence_loss,
+ )
+ from boltz.model.loss.distogramv2 import distogram_loss
++from boltz.model.loss.affinity import affinity_loss
+ from boltz.model.modules.affinity import AffinityModule
+ from boltz.model.modules.confidencev2 import ConfidenceModule
+ from boltz.model.modules.diffusion_conditioning import DiffusionConditioning
+@@ -35,6 +38,7 @@
+ )
+ from boltz.model.optim.ema import EMA
+ from boltz.model.optim.scheduler import AlphaFoldLRScheduler
++from boltz.model.modules.utils import autocast_device_type
+ 
+ 
+ class Boltz2(LightningModule):
+@@ -100,17 +104,21 @@
+         use_templates: bool = False,
+         compile_templates: bool = False,
+         predict_bfactor: bool = False,
+-        log_loss_every_steps: int = 50,
++        log_loss_every_steps: int = 1,
+         checkpoint_diffusion_conditioning: bool = False,
+         use_templates_v2: bool = False,
+         use_kernels: bool = False,
++        affinity_only_finetuning: bool = False,  # NEW: Freeze all except affinity
+     ) -> None:
+         super().__init__()
+         self.save_hyperparameters(ignore=["validators"])
+ 
+         # No random recycling
+         self.no_random_recycling_training = no_random_recycling_training
+-
++        # Save validate_structure flag
++        self.validate_structure = validate_structure
++        # Storage for validation predictions (for saving to disk)
++        self.validation_predictions = []
+         if validate_structure:
+             # Late init at setup time
+             self.val_group_mapper = {}  # maps a dataset index to a validation group name
+@@ -350,12 +358,38 @@
+ 
+         # Remove grad from weights they are not trained for ddp
+         if not structure_prediction_training:
++            # Determine which modules to keep trainable
++            if affinity_only_finetuning:
++                # Only affinity module trainable (freeze confidence too)
++                trainable_modules = ["affinity_module", "affinity_module1", "affinity_module2"]
++            else:
++                # Both confidence and affinity trainable (original behavior)
++                trainable_modules = ["confidence_module", "affinity_module", "affinity_module1", "affinity_module2"]
++
++            # Optionally narrow the trainable set further. With 3,156 training
++            # rows over ~332 receptors, all 8.74M affinity parameters memorise:
++            # measured train within-assay r 0.860 against val 0.072. Training
++            # fewer parameters is the one lever that attacks that capacity
++            # directly rather than just slowing the fit.
++            freeze_extra = self.training_args.get("affinity_freeze_modules", None) \
++                if hasattr(self, "training_args") else None
++            if freeze_extra:
++                if isinstance(freeze_extra, str):
++                    freeze_extra = [x for x in freeze_extra.split(",") if x]
++                trainable_modules = [m for m in trainable_modules
++                                     if m not in set(freeze_extra)]
++
+             for name, param in self.named_parameters():
++                module_name = name.split(".")[0]
+                 if (
+-                    name.split(".")[0] not in ["confidence_module", "affinity_module"]
++                    module_name not in trainable_modules
+                     and "out_token_feat_update" not in name
+                 ):
+                     param.requires_grad = False
++            # Set frozen modules to eval mode for correct dropout/norm behavior
++            for module_name, module in self.named_children():
++                if module_name not in trainable_modules:
++                    module.eval()
+ 
+     def setup(self, stage: str) -> None:
+         """Set the model for training, validation and inference."""
+@@ -529,7 +563,7 @@
+                     "token_trans_bias": token_trans_bias,
+                 }
+ 
+-                with torch.autocast("cuda", enabled=False):
++                with torch.autocast(autocast_device_type(s.device.type), enabled=False):
+                     struct_out = self.structure_module.sample(
+                         s_trunk=s.float(),
+                         s_inputs=s_inputs.float(),
+@@ -568,7 +602,7 @@
+                 feats["coords"] = atom_coords  # (multiplicity, L, 3)
+                 assert len(feats["coords"].shape) == 3
+ 
+-                with torch.autocast("cuda", enabled=False):
++                with torch.autocast(autocast_device_type(s.device.type), enabled=False):
+                     struct_out = self.structure_module(
+                         s_trunk=s.float(),
+                         s_inputs=s_inputs.float(),
+@@ -582,7 +616,10 @@
+                 feats["coords"] = feats["coords"].squeeze(1)
+                 assert len(feats["coords"].shape) == 3
+ 
+-        if self.confidence_prediction:
++        # Fast path (run_trunk_and_structure=False): the trunk/structure are skipped and s/z are
++        # zeros, so the confidence module would run its N×N triangular attention over full-size
++        # zeros (the ~6.5GB OOM) and its output is unused here (confidence_loss_weight=0). Skip it.
++        if self.confidence_prediction and self.run_trunk_and_structure:
+             dict_out.update(
+                 self.confidence_module(
+                     s_inputs=s_inputs.detach(),
+@@ -606,26 +643,134 @@
+             )
+ 
+         if self.affinity_prediction:
+-            pad_token_mask = feats["token_pad_mask"][0]
+-            rec_mask = feats["mol_type"][0] == 0
+-            rec_mask = rec_mask * pad_token_mask
+-            lig_mask = feats["affinity_token_mask"][0].to(torch.bool)
+-            lig_mask = lig_mask * pad_token_mask
++            if not self.run_trunk_and_structure:
++                if "precomputed_z" not in feats:
++                    msg = (
++                        "Affinity-only training requires precomputed embeddings. "
++                        "Either:\n"
++                        "1. Provide 'precomputed_z' in your data "
++                        "(set embeddings_dir in config), OR\n"
++                        "2. Set 'run_trunk_and_structure: true' to compute embeddings "
++                        "on-the-fly (slower because it runs every epoch)"
++                    )
++                    raise ValueError(msg)
++
++                # Use precomputed embeddings
++                z_precomputed = feats["precomputed_z"].to(dict_out["z"].device)
++
++                # Handle different precomputed_z shapes:
++                # Expected: [B, N, N, C]
++                if z_precomputed.ndim == 5:
++                    # Squeeze out the extra dimension: [B, 1, N, N, C]
++                    z_precomputed = z_precomputed.squeeze(1)
++                elif z_precomputed.ndim != 4:
++                    raise ValueError(
++                        f"Unexpected precomputed_z shape: {z_precomputed.shape}."
++                        f"Expected [B, N, N, C] or [B, 1, N, N, C]."
++                    )
++
++                # Reconcile precomputed_z (saved at the structure's NATIVE token
++                # count) with the current feats. The featurizer may have CROPPED
++                # tokens (z_size != n_tokens) and/or PADDED the token axis up to
++                # max_tokens (pad_to_max_tokens=True). Either case means z must be
++                # rebuilt to match the feats' token axis.
++                #
++                # FIXED (run_003): this block used to read the pad mask and the
++                # crop indices from batch element [0] ONLY and apply them to the
++                # whole batch, so at batch_size > 1 every record after the first
++                # was scored with record 0's token selection. Nothing raised --
++                # the shapes broadcast cleanly. Measured error on element 1 with
++                # two real records: 2.05 log units. Since the pairwise ranking
++                # loss is only reachable at batch_size > 1, that silently
++                # invalidated the entire reason to raise the batch size.
++                # Every lookup below is now per-sample.
++                B = z_precomputed.shape[0]
++                C = z_precomputed.shape[-1]
++                padded_size = feats["token_pad_mask"].shape[1]
++                has_indices = "original_token_indices" in feats
++
++                z_per_sample = []
++                for b in range(B):
++                    pad_mask_b = feats["token_pad_mask"][b].bool()
++                    n_tokens_b = int(pad_mask_b.sum().item())
++                    z_b = z_precomputed[b]                 # [N, N, C]
++                    z_size_b = z_b.shape[0]
++
++                    aligned = (z_size_b == n_tokens_b) and (padded_size == n_tokens_b)
++                    if aligned or not has_indices:
++                        z_per_sample.append(z_b)
++                        continue
++
++                    original_indices = feats["original_token_indices"][b]
++                    actual_indices = original_indices[pad_mask_b]
++                    if actual_indices.numel() and int(actual_indices.max().item()) >= z_size_b:
++                        raise ValueError(
++                            f"Token index out of bounds during affinity cropping "
++                            f"for batch element {b}: max token_idx "
++                            f"{int(actual_indices.max().item())} >= embedding size "
++                            f"{z_size_b}.\n"
++                            f"  - Ensure NO cropper is used during embedding generation\n"
++                        )
++
++                    cropped = z_b[actual_indices][:, actual_indices]   # [n_b, n_b, C]
++                    if padded_size > n_tokens_b:
++                        # feats are PADDED (training, pad_to_max_tokens=True):
++                        # scatter the crop back to its padded positions
++                        out_b = torch.zeros(
++                            (padded_size, padded_size, C),
++                            device=z_b.device, dtype=z_b.dtype,
++                        )
++                        pi = torch.where(pad_mask_b)[0]
++                        out_b[pi[:, None], pi[None, :], :] = cropped
++                    else:
++                        # feats are NOT padded (validation, batch is asserted to 1)
++                        out_b = cropped
++                    z_per_sample.append(out_b)
++
++                shapes = {tuple(t.shape) for t in z_per_sample}
++                if len(shapes) > 1:
++                    raise ValueError(
++                        f"Cannot batch precomputed z: samples produced differing "
++                        f"shapes {sorted(shapes)}. Set pad_to_max_tokens=true when "
++                        f"batch_size > 1."
++                    )
++                z = torch.stack(z_per_sample, dim=0)
++
++            # FIXED (run_003): these three masks were also taken from batch
++            # element [0] and broadcast over the batch, so at batch_size > 1 every
++            # record was masked with record 0's receptor/ligand token layout.
++            # Now batched: [B, T] -> [B, T, T].
++            pad_token_mask = feats["token_pad_mask"]                      # [B, T]
++            rec_mask = (feats["mol_type"] == 0) * pad_token_mask          # [B, T]
++            lig_mask = feats["affinity_token_mask"].to(torch.bool) * pad_token_mask
++            # P5: clamp to {0, 1}. Both operands are float32 (featurizerv2:660,686),
++            # so the three terms ADD rather than OR. Upstream that is harmless --
++            # the binder is NONPOLYMER, so rec_mask and lig_mask are disjoint and
++            # no entry can exceed 1. Under P1 the binder is a POLYMER, hence
++            # mol_type == 0, hence inside rec_mask -- and every binder-binder pair
++            # scores 1 + 1 + 1 = 3. Verified on a real batch: 8 binder tokens ->
++            # 64 entries at 3.0. See PREFLIGHT_2026-08-22.md.
+             cross_pair_mask = (
+-                lig_mask[:, None] * rec_mask[None, :]
+-                + rec_mask[:, None] * lig_mask[None, :]
+-                + lig_mask[:, None] * lig_mask[None, :]
+-            )
+-            z_affinity = z * cross_pair_mask[None, :, :, None]
++                lig_mask[:, :, None] * rec_mask[:, None, :]
++                + rec_mask[:, :, None] * lig_mask[:, None, :]
++                + lig_mask[:, :, None] * lig_mask[:, None, :]
++            ).clamp(max=1)
++            z_affinity = z * cross_pair_mask[..., None]
++
++            # Get coordinates for affinity prediction
++            if "sample_atom_coords" in dict_out:
++                # Use predicted structures from diffusion
++                argsort = torch.argsort(dict_out["iptm"], descending=True)
++                best_idx = argsort[0].item()
++                coords_affinity = dict_out["sample_atom_coords"].detach()[best_idx][None, None]
++            else:
++                # Use input coordinates when structure prediction is skipped
++                # feats["coords"] already has shape (B, 1, N, 3) during validation
++                coords_affinity = feats["coords"]
+ 
+-            argsort = torch.argsort(dict_out["iptm"], descending=True)
+-            best_idx = argsort[0].item()
+-            coords_affinity = dict_out["sample_atom_coords"].detach()[best_idx][
+-                None, None
+-            ]
+             s_inputs = self.input_embedder(feats, affinity=True)
+ 
+-            with torch.autocast("cuda", enabled=False):
++            with torch.autocast(autocast_device_type(s.device.type), enabled=False):
+                 if self.affinity_ensemble:
+                     dict_out_affinity1 = self.affinity_module1(
+                         s_inputs=s_inputs.detach(),
+@@ -667,7 +812,7 @@
+                         )
+                         / 2,
+                     }
+-
++                    # Add logits for loss computation
+                     dict_out_affinity1 = {
+                         "affinity_pred_value1": dict_out_affinity1[
+                             "affinity_pred_value"
+@@ -675,6 +820,7 @@
+                         "affinity_probability_binary1": dict_out_affinity1[
+                             "affinity_probability_binary"
+                         ],
++                        "affinity_logits_binary1": dict_out_affinity1["affinity_logits_binary"],
+                     }
+                     dict_out_affinity2 = {
+                         "affinity_pred_value2": dict_out_affinity2[
+@@ -683,6 +829,7 @@
+                         "affinity_probability_binary2": dict_out_affinity2[
+                             "affinity_probability_binary"
+                         ],
++                        "affinity_logits_binary2": dict_out_affinity2["affinity_logits_binary"],
+                     }
+                     if self.affinity_mw_correction:
+                         model_coef = 1.03525938
+@@ -699,6 +846,7 @@
+                     dict_out.update(dict_out_affinity_ensemble)
+                     dict_out.update(dict_out_affinity1)
+                     dict_out.update(dict_out_affinity2)
++                # Save affinity logits for loss computation single mode
+                 else:
+                     dict_out_affinity = self.affinity_module(
+                         s_inputs=s_inputs.detach(),
+@@ -713,6 +861,9 @@
+                             "affinity_pred_value": dict_out_affinity[
+                                 "affinity_pred_value"
+                             ],
++                            "affinity_logits_binary": dict_out_affinity[
++                                "affinity_logits_binary"
++                            ],  # Save logits for loss
+                             "affinity_probability_binary": torch.nn.functional.sigmoid(
+                                 dict_out_affinity["affinity_logits_binary"]
+                             ),
+@@ -767,7 +918,16 @@
+             return_dict["best_rmsd_recall"] = 0
+ 
+         else:
+-            K, L = batch["coords"].shape[1:3]
++            # Handle both [B, K, L, 3] and [B, L, 3] coordinate formats
++            if len(batch["coords"].shape) == 4:
++                # Format: [B, K, L, 3] - has conformer dimension
++                K, L = batch["coords"].shape[1:3]
++            else:
++                # Format: [B, L, 3] - no conformer dimension (affinity-only training stage)
++                K = 1
++                L = batch["coords"].shape[1]
++                # Add conformer dimension for consistency
++                batch["coords"] = batch["coords"].unsqueeze(1)  # [B, L, 3] -> [B, 1, L, 3]
+ 
+             true_coords_resolved_mask = batch["atom_resolved_mask"]
+             true_coords = batch["coords"].squeeze(0)
+@@ -791,6 +951,61 @@
+         return return_dict
+ 
+     def training_step(self, batch: dict[str, Tensor], batch_idx: int) -> Tensor:
++        # OOM guard (run_003). validation_step and predict_step already skip a
++        # batch that runs out of memory; training_step did not, so any other
++        # process claiming GPU memory mid-run killed a multi-day job outright.
++        #
++        # Skipping alone is not enough either: if a competing process takes and
++        # HOLDS several GB, every subsequent batch also fails and the run limps
++        # on producing nothing while looking alive. So: retry once (transient
++        # spikes recover), then skip, and if skips keep happening back-to-back,
++        # stop with an explanation instead of silently training on nothing.
++        # The retry below re-runs _training_step on the SAME batch dict, but
++        # forward() mutates it in place -- feats["coords"] is squeezed from
++        # (B,1,N,3) to (B,N,3). So a second attempt trips
++        #     assert len(feats["coords"].shape) == 4
++        # and dies with an AssertionError that says nothing about memory, while
++        # the OOM that caused the retry is never printed (the warning below only
++        # fires when attempt 2 ALSO runs out of memory). Snapshot the tensors
++        # forward() rewrites and restore them before retrying.
++        _mutated = ("coords",)
++        _saved = {k: batch[k] for k in _mutated if k in batch}
++        for attempt in (1, 2):
++            try:
++                if attempt > 1:
++                    batch.update(_saved)
++                out = self._training_step(batch, batch_idx)
++                self._oom_streak = 0
++                return out
++            except (torch.OutOfMemoryError, RuntimeError) as e:
++                if isinstance(e, RuntimeError) and "out of memory" not in str(e):
++                    raise
++                for p_ in self.parameters():
++                    p_.grad = None
++                torch.cuda.empty_cache()
++                if attempt == 1:
++                    continue
++                self._oom_streak = getattr(self, "_oom_streak", 0) + 1
++                free, total = torch.cuda.mem_get_info()
++                print(f"| WARNING: out of memory on batch {batch_idx} "
++                      f"(skip {self._oom_streak} in a row). "
++                      f"{free/2**30:.1f} GB free of {total/2**30:.1f} GB -- "
++                      f"another process is probably using the GPU.", flush=True)
++                if self._oom_streak >= 20:
++                    msg = (f"\n{'='*72}\n"
++                           f"  STOPPING: {self._oom_streak} consecutive batches ran out of\n"
++                           f"  memory, so this run is no longer training on anything.\n"
++                           f"  Another process is holding GPU memory.\n\n"
++                           f"  Free the GPU and restart, or restart with a smaller batch:\n"
++                           f"      BATCH=3 ./run_finetune.sh      (~23 GB, ~9 GB spare)\n"
++                           f"      BATCH=2 ./run_finetune.sh      (~18 GB)\n\n"
++                           f"  Per-epoch checkpoints are in the output directory, so at\n"
++                           f"  most one epoch is lost.\n{'='*72}")
++                    print(msg, flush=True)
++                    raise RuntimeError("aborted: sustained GPU out-of-memory") from e
++                return None
++
++    def _training_step(self, batch: dict[str, Tensor], batch_idx: int) -> Tensor:
+         # Sample recycling steps
+         if self.no_random_recycling_training:
+             recycling_steps = self.training_args.recycling_steps
+@@ -844,8 +1059,8 @@
+             disto_loss = 0.0
+             bfactor_loss = 0.0
+             diffusion_loss_dict = {"loss": 0.0, "loss_breakdown": {}}
+-
+-        if self.confidence_prediction:
++        # Skip confidence loss computation if weight is 0 (affinity-only fine-tuning)
++        if self.confidence_prediction and self.training_args.confidence_loss_weight > 0:
+             try:
+                 # confidence model symmetry correction
+                 return_dict = self.get_true_coordinates(
+@@ -855,7 +1070,9 @@
+                     symmetry_correction=self.training_args.symmetry_correction,
+                 )
+             except Exception as e:
+-                print(f"Skipping batch with id {batch['pdb_id']} due to error: {e}")
++                # print(f"Skipping batch with id {batch['pdb_id']} due to error: {e}")
++                batch_id = batch.get('pdb_id', batch.get('record_id', 'unknown'))
++                print(f"Skipping batch with id {batch_id} due to error: {e}")
+                 return None
+ 
+             true_coords = return_dict["true_coords"]
+@@ -892,6 +1109,104 @@
+                 "loss_breakdown": {},
+             }
+ 
++
++        # MODIFICATION: Integrate affinity loss into training
++        # Compute affinity loss if affinity prediction is enabled and labels present
++        if self.affinity_prediction:
++            has_affinity_labels = (
++                    "affinity_target_value" in batch and
++                    batch.get("affinity_target_mask", torch.tensor(0.0)).sum().item() > 0
++            )
++
++            if has_affinity_labels:
++                if self.affinity_ensemble:
++                    # Use outputs already computed in forward pass
++                    dict_out_affinity1 = {
++                        "affinity_pred_value": out["affinity_pred_value1"],
++                        "affinity_logits_binary": out["affinity_logits_binary1"],
++                    }
++                    dict_out_affinity2 = {
++                        "affinity_pred_value": out["affinity_pred_value2"],
++                        "affinity_logits_binary": out["affinity_logits_binary2"],
++                    }
++
++                    # Loss for model 1 (focal = 0.8, 8 layers)
++                    affinity_loss1, affinity_loss_dict1 = affinity_loss(
++                        output=dict_out_affinity1,
++                        feats=batch,
++                        focal_alpha=0.8,  # binder-to-decoy weighting for model 1
++                        absolute_weight=self.training_args.get("affinity_absolute_weight", 1.0),
++                        pairwise_weight=self.training_args.get("affinity_pairwise_weight", 2.0),
++                        binary_weight=self.training_args.get("affinity_binary_weight", 1.0),
++                        huber_delta=self.training_args.get("affinity_huber_delta", 0.5),
++                        focal_gamma=self.training_args.get("affinity_focal_gamma", 2.0),
++                        max_pairs_per_assay=self.training_args.get("affinity_max_pairs", 50),
++                        apply_mw_correction=False,
++                        pairwise_mode=self.training_args.get("affinity_pairwise_mode", "huber"),
++                        pairwise_min_gap=self.training_args.get("affinity_pairwise_min_gap", 0.0),
++                        pairwise_margin=self.training_args.get("affinity_pairwise_margin", 1.0),
++                        variance_floor=self.training_args.get("affinity_variance_floor", 0.0),
++                        variance_weight=self.training_args.get("affinity_variance_weight", 1.0),
++                        center_targets_by_assay=self.training_args.get(
++                            "affinity_center_by_assay", False),
++                    )
++
++                    # Loss for model 2 (focal = 0.6, 4 layers)
++                    affinity_loss2, affinity_loss_dict2 = affinity_loss(
++                        output=dict_out_affinity2,
++                        feats=batch,
++                        focal_alpha=0.6,  # binder-to-decoy weighting for model 2
++                        absolute_weight=self.training_args.get("affinity_absolute_weight", 1.0),
++                        pairwise_weight=self.training_args.get("affinity_pairwise_weight", 2.0),
++                        binary_weight=self.training_args.get("affinity_binary_weight", 1.0),
++                        huber_delta=self.training_args.get("affinity_huber_delta", 0.5),
++                        focal_gamma=self.training_args.get("affinity_focal_gamma", 2.0),
++                        max_pairs_per_assay=self.training_args.get("affinity_max_pairs", 50),
++                        apply_mw_correction=False,
++                        pairwise_mode=self.training_args.get("affinity_pairwise_mode", "huber"),
++                        pairwise_min_gap=self.training_args.get("affinity_pairwise_min_gap", 0.0),
++                        pairwise_margin=self.training_args.get("affinity_pairwise_margin", 1.0),
++                        variance_floor=self.training_args.get("affinity_variance_floor", 0.0),
++                        variance_weight=self.training_args.get("affinity_variance_weight", 1.0),
++                        center_targets_by_assay=self.training_args.get(
++                            "affinity_center_by_assay", False),
++                    )
++
++                    affinity_loss_value = affinity_loss1 + affinity_loss2
++                    affinity_loss_dict = {
++                        "affinity_loss_model1": affinity_loss1.detach(),
++                        "affinity_loss_model2": affinity_loss2.detach(),
++                        **{f"model1/{k}": v for k, v in affinity_loss_dict1.items()},
++                        **{f"model2/{k}": v for k, v in affinity_loss_dict2.items()},
++                    }
++                else:
++                    # Single model training
++                    affinity_loss_value, affinity_loss_dict = affinity_loss(
++                        output=out,
++                        feats=batch,
++                        absolute_weight=self.training_args.get("affinity_absolute_weight", 1.0),
++                        pairwise_weight=self.training_args.get("affinity_pairwise_weight", 2.0),
++                        binary_weight=self.training_args.get("affinity_binary_weight", 1.0),
++                        huber_delta=self.training_args.get("affinity_huber_delta", 1.0),
++                        focal_alpha=self.training_args.get("affinity_focal_alpha", 0.5),
++                        focal_gamma=self.training_args.get("affinity_focal_gamma", 2.0),
++                        max_pairs_per_assay=self.training_args.get("affinity_max_pairs", 50),
++                        apply_mw_correction=False,
++                        pairwise_mode=self.training_args.get("affinity_pairwise_mode", "huber"),
++                        pairwise_min_gap=self.training_args.get("affinity_pairwise_min_gap", 0.0),
++                        pairwise_margin=self.training_args.get("affinity_pairwise_margin", 1.0),
++                        variance_floor=self.training_args.get("affinity_variance_floor", 0.0),
++                        variance_weight=self.training_args.get("affinity_variance_weight", 1.0),
++                        center_targets_by_assay=self.training_args.get(
++                            "affinity_center_by_assay", False),
++                    )
++            else:
++                affinity_loss_value = torch.tensor(0.0, device=batch["token_index"].device)
++                affinity_loss_dict = {}
++        else:
++            affinity_loss_value = torch.tensor(0.0, device=batch["token_index"].device)
++            affinity_loss_dict = {}
++
+         # Aggregate losses
+         # NOTE: we already have an implicit weight in the losses induced by dataset sampling
+         # NOTE: this logic works only for datasets with confidence labels
+@@ -900,6 +1215,7 @@
+             + self.training_args.diffusion_loss_weight * diffusion_loss_dict["loss"]
+             + self.training_args.distogram_loss_weight * disto_loss
+             + self.training_args.get("bfactor_loss_weight", 0.0) * bfactor_loss
++            + self.training_args.get("affinity_loss_weight", 1.0) * affinity_loss_value  # Affinity loss
+         )
+ 
+         if not (self.global_step % self.log_loss_every_steps):
+@@ -910,7 +1226,7 @@
+                 for k, v in diffusion_loss_dict["loss_breakdown"].items():
+                     self.log(f"train/{k}", v)
+ 
+-            if self.confidence_prediction:
++            if self.confidence_prediction and self.training_args.confidence_loss_weight > 0:
+                 self.train_confidence_loss_logger.update(
+                     confidence_loss_dict["loss"].detach()
+                 )
+@@ -924,6 +1240,10 @@
+                             else confidence_loss_dict["loss_breakdown"][k]
+                         )
+                     )
++            # NEW: Log affinity loss components
++            if self.affinity_prediction and affinity_loss_dict:
++                for k, v in affinity_loss_dict.items():
++                    self.log(f"train/{k}", v)
+             self.log("train/loss", loss)
+             self.training_log()
+         return loss
+@@ -964,9 +1284,30 @@
+                 self.parameter_norm(self.confidence_module),
+                 prog_bar=False,
+             )
++        if self.affinity_prediction:
++            if self.affinity_ensemble:
++                self.log(
++                    "train/param_norm_affinity_prediction_module1",
++                    self.parameter_norm(self.affinity_module1),
++                    prog_bar=False,
++                    on_step=True,
++                )
++                self.log(
++                    "train/param_norm_affinity_prediction_module2",
++                    self.parameter_norm(self.affinity_module2),
++                    prog_bar=False,
++                    on_step=True,
++                )
++            else:
++                self.log(
++                    "train/param_norm_affinity_prediction_module",
++                    self.parameter_norm(self.affinity_module),
++                    prog_bar=False,
++                    on_step=True,
++                )
+ 
+     def on_train_epoch_end(self):
+-        if self.confidence_prediction:
++        if self.confidence_prediction and self.training_args.confidence_loss_weight > 0:
+             self.log(
+                 "train/confidence_loss",
+                 self.train_confidence_loss_logger,
+@@ -1020,8 +1361,11 @@
+             except RuntimeError as e:  # catch out of memory exceptions
+                 idx_dataset = batch["idx_dataset"][0].item()
+                 if "out of memory" in str(e):
+-                    msg = f"| WARNING: ran out of memory, skipping batch, {idx_dataset}"
+-                    print(msg)
++                    # Counted, not just printed: see on_validation_epoch_end.
++                    self._val_oom = getattr(self, "_val_oom", 0) + 1
++                    msg = (f"| WARNING: ran out of memory, skipping batch, "
++                           f"{idx_dataset} ({self._val_oom} lost this epoch)")
++                    print(msg, flush=True)
+                     torch.cuda.empty_cache()
+                     gc.collect()
+                     return
+@@ -1037,23 +1381,178 @@
+                         "run_confidence_sequentially", False
+                     ),
+                 )
++                # NEW: Add affinity validation metrics
++                if self.affinity_prediction:
++                    has_affinity_labels = (
++                            "affinity_target_value" in batch and
++                            batch.get("affinity_target_mask",
++                                      torch.tensor(0.0)).sum().item() > 0
++                    )
++
++                    if has_affinity_labels:
++                        affinity_pred = out.get("affinity_pred_value")
++                        affinity_target = batch["affinity_target_value"]
++                        affinity_mask = batch["affinity_target_mask"].bool()
++
++                        if affinity_mask.any():
++                            mae = torch.abs(affinity_pred[affinity_mask] - affinity_target[affinity_mask]).mean()
++                            rmse = torch.sqrt(((affinity_pred[affinity_mask] - affinity_target[affinity_mask]) ** 2).mean())
++                            self.log("val/affinity_mae", mae, sync_dist=True)
++                            self.log("val/affinity_rmse", rmse, sync_dist=True)
++
++                            # NOTE: Pearson correlation CANNOT be computed per-batch with batch_size=1
++                            # We accumulate all predictions and compute at epoch end
++
++                            # Save predictions for later export
++                            record_id = batch.get("record_id", batch.get("id", f"sample_{batch_idx}"))
++                            if isinstance(record_id, (list, tuple)):
++                                record_id = record_id[0]
++                            if isinstance(record_id, torch.Tensor):
++                                record_id = record_id.item() if record_id.numel() == 1 else record_id[0].item()
++
++                            # Store predictions for this batch
++                            for i, (pred, target, mask) in enumerate(zip(
++                                    affinity_pred.cpu().numpy(),
++                                    affinity_target.cpu().numpy(),
++                                    affinity_mask.cpu().numpy()
++                            )):
++                                if mask:
++                                    pred1 = out.get("affinity_pred_value1")
++                                    pred2 = out.get("affinity_pred_value2")
++                                    prob_binary = out.get("affinity_probability_binary")
++
++                                    pred_dict = {
++                                        "sample_id": str(record_id),
++                                        "affinity_pred": float(pred),
++                                        "affinity_target": float(target),
++                                        "affinity_error": float(pred - target),
++                                        "affinity_abs_error": float(abs(pred - target)),
++                                    }
++
++                                    # Add ensemble predictions if available
++                                    if pred1 is not None and self.affinity_ensemble:
++                                        pred_dict["affinity_pred_model1"] = float(pred1[i].cpu().numpy())
++                                    if pred2 is not None and self.affinity_ensemble:
++                                        pred_dict["affinity_pred_model2"] = float(pred2[i].cpu().numpy())
++                                    if prob_binary is not None:
++                                        pred_dict["affinity_probability_binary"] = float(prob_binary[i].cpu().numpy())
++
++                                    self.validation_predictions.append(pred_dict)
+             except RuntimeError as e:  # catch out of memory exceptions
+                 idx_dataset = batch["idx_dataset"][0].item()
+                 if "out of memory" in str(e):
+-                    msg = f"| WARNING: ran out of memory, skipping batch, {idx_dataset}"
+-                    print(msg)
++                    # Counted, not just printed: see on_validation_epoch_end.
++                    self._val_oom = getattr(self, "_val_oom", 0) + 1
++                    msg = (f"| WARNING: ran out of memory, skipping batch, "
++                           f"{idx_dataset} ({self._val_oom} lost this epoch)")
++                    print(msg, flush=True)
+                     torch.cuda.empty_cache()
+                     gc.collect()
+                     return
+                 raise e
++    def _compute_affinity_metrics(self, predictions_list):
++        """Compute affinity metrics.
++        predictions_list : List of prediction dictionaries with 'affinity_pred' and 'affinity_target'
++        Returns: Dictionary with computed metrics (pearson, r2, mae, rmse)
++        """
++        if len(predictions_list) == 0:
++            return None
++
++        # Extract predictions from this GPU
++        preds = torch.tensor([p['affinity_pred'] for p in predictions_list]).to(self.device)
++        targets = torch.tensor([p['affinity_target'] for p in predictions_list]).to(self.device)
++
++        # Gather from all GPUs if using DDP
++        if self.trainer.world_size > 1:
++            preds = self.all_gather(preds).flatten()
++            targets = self.all_gather(targets).flatten()
++
++        if len(preds) < 2:
++            return None
++
++        pred_mean = preds.mean()
++        target_mean = targets.mean()
++        pred_centered = preds - pred_mean
++        target_centered = targets - target_mean
++
++        pearson = (pred_centered * target_centered).sum() / (
++            torch.sqrt((pred_centered ** 2).sum() * (target_centered ** 2).sum()) + 1e-8
++        )
++
++        ss_res = ((targets - preds) ** 2).sum()
++        ss_tot = ((targets - target_mean) ** 2).sum()
++        r2 = 1 - (ss_res / (ss_tot + 1e-8))
++
++        mae = torch.abs(preds - targets).mean()
++        rmse = torch.sqrt(((preds - targets) ** 2).mean())
++
++        return {
++            'pearson': pearson,
++            'r2': r2,
++            'mae': mae,
++            'rmse': rmse,
++            'num_samples': len(preds),
++        }
+ 
+     def on_validation_epoch_end(self):
+         """Aggregate all metrics for each validator."""
++        # Report how much of the validation set was LOST to out-of-memory skips.
++        # Rows are dropped biggest-first, so a quiet 10 % loss means the epoch's
++        # metric was measured on an easier subset than the previous epoch's and
++        # the two are not comparable. Never let that pass unremarked.
++        _lost = getattr(self, "_val_oom", 0)
++        if _lost:
++            _kept = len(getattr(self, "validation_predictions", []))
++            _frac = _lost / max(_lost + _kept, 1)
++            print(f"| VALIDATION INCOMPLETE: {_lost} of {_lost + _kept} rows "
++                  f"({_frac:.0%}) were skipped for out-of-memory. The metrics "
++                  f"below are computed on the remaining {_kept} rows, which skew "
++                  f"SMALL -- do not compare them against a clean epoch.",
++                  flush=True)
++            self.log("val/affinity_oom_skipped", float(_lost), rank_zero_only=True)
++        self._val_oom = 0
++
+         if self.validate_structure:
+             for validator in self.validator_mapper.values():
+                 # This will aggregate, compute and log all metrics
+                 validator.on_epoch_end(model=self)
+ 
++        # Compute and save affinity metrics across entire validation set
++        if self.affinity_prediction and len(self.validation_predictions) > 0:
++
++            metrics = self._compute_affinity_metrics(self.validation_predictions)
++            if metrics is not None:
++                self.log("val/affinity_pearson", metrics['pearson'], rank_zero_only=True)
++                self.log("val/affinity_r2", metrics['r2'], rank_zero_only=True)
++                self.log("val/affinity_epoch_mae", metrics['mae'], rank_zero_only=True)
++                self.log("val/affinity_epoch_rmse", metrics['rmse'], rank_zero_only=True)
++
++                # Save predictions to CSV
++                if self.trainer.is_global_zero:
++                    # Write under the RUN's own directory, not default_root_dir.
++                    # default_root_dir is shared by every run in the tree, so the
++                    # files are named val_predictions_epoch_<N>.csv with no run
++                    # identity and the next run silently overwrites them. That
++                    # nearly destroyed the only surviving record of the epoch
++                    # whose weights had already been lost to save_top_k.
++                    # checkpoint_callback.dirpath is <output>/<project>/<run_id>/
++                    # checkpoints, so its parent is the run directory.
++                    _ck = getattr(self.trainer, "checkpoint_callback", None)
++                    _dp = getattr(_ck, "dirpath", None) if _ck is not None else None
++                    _root = Path(_dp).parent if _dp else Path(self.trainer.default_root_dir)
++                    output_dir = _root / "validation_predictions"
++                    output_dir.mkdir(exist_ok=True, parents=True)
++                    csv_path = output_dir / f"val_predictions_epoch_{self.current_epoch}.csv"
++
++                    fieldnames = list(self.validation_predictions[0].keys())
++                    with open(csv_path, 'w', newline='') as csvfile:
++                        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
++                        writer.writeheader()
++                        writer.writerows(self.validation_predictions)
++
++            # Clear predictions for next epoch
++            self.validation_predictions = []
++
+     def predict_step(self, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> dict:
+         try:
+             out = self(
+@@ -1142,7 +1641,7 @@
+                 pn
+                 for pn, p in self.named_parameters()
+                 if p.requires_grad
+-                and ("out_token_feat_update" in pn or "confidence_module" in pn)
++                and ("out_token_feat_update" in pn or "confidence_module" in pn or "affinity_module" in pn)
+             ]
+ 
+         if self.training_args.get("weight_decay", 0.0) > 0:
+diff -ruN a/model/modules/affinity.py b/model/modules/affinity.py
+--- a/model/modules/affinity.py	2026-06-12 10:40:20.798598000 +0200
++++ b/model/modules/affinity.py	2026-08-22 18:00:34.012621319 +0200
+@@ -44,6 +44,8 @@
+         max_dist=22,
+         use_cross_transformer: bool = False,
+         groups: dict = {},
++        contact_distogram: bool = False,
++        balanced_pooling: bool = False,
+     ):
+         super().__init__()
+         boundaries = torch.linspace(2, max_dist, num_dist_bins - 1)
+@@ -51,6 +53,33 @@
+         self.dist_bin_pairwise_embed = nn.Embedding(num_dist_bins, token_z)
+         init.gating_init_(self.dist_bin_pairwise_embed.weight)
+ 
++        # RESIDUE-ENCODING PATCH (opt-in, default off).
++        #
++        # The stock distogram reduces every token to ONE representative atom
++        # (disto_idx: CB for a residue, the atom itself for a ligand atom-token).
++        # That is lossless for an atom-tokenised ligand and lossy for a
++        # residue-tokenised peptide binder, whose side chain never reaches the
++        # distogram at all.
++        #
++        # `contact_distogram` adds a SECOND distance channel binned the same way
++        # but computed as the minimum over all atom pairs of the two tokens --
++        # for a single-atom token it is identical to the rep-atom distance, so
++        # the ligand case is unchanged by construction.
++        #
++        # `balanced_pooling` addresses the other half: the readout is a uniform
++        # mean over unmasked pairs, so shrinking the binder from ~118 atom tokens
++        # to ~14 residue tokens drops the binder-binder block from ~24% to ~3% of
++        # the pooled feature. It interpolates towards an equal-weight mean of the
++        # binder-binder and binder-receptor blocks.
++        #
++        # Both enter through a ZERO-INITIALISED gate, so a pretrained checkpoint
++        # behaves bit-identically at step 0 and fine-tuning decides whether to
++        # use them.
++        self.contact_distogram = contact_distogram
++        if contact_distogram:
++            self.contact_bin_pairwise_embed = nn.Embedding(num_dist_bins, token_z)
++            nn.init.zeros_(self.contact_bin_pairwise_embed.weight)
++
+         self.s_to_z_prod_in1 = LinearNoBias(token_s, token_z)
+         self.s_to_z_prod_in2 = LinearNoBias(token_s, token_z)
+ 
+@@ -72,7 +101,36 @@
+             transformer_args["activation_checkpointing"],
+             False,
+             groups=groups,
++            balanced_pooling=balanced_pooling,
++        )
++
++    @staticmethod
++    def _min_atom_distance(x_pred, feats, multiplicity):
++        """Per-token-pair minimum over all atom pairs.
++
++        Identical to the rep-atom distance whenever both tokens hold a single
++        atom, which is exactly the atom-tokenised ligand case.
++        """
++        atom_to_token = feats["atom_to_token"].repeat_interleave(multiplicity, 0)
++        idx = atom_to_token.argmax(-1)  # [B, A] -> token index per atom
++        bm, n_atom = idx.shape
++        n_tok = atom_to_token.shape[-1]
++
++        d = torch.cdist(x_pred, x_pred)  # [B, A, A]
++        if "atom_pad_mask" in feats:
++            pad = feats["atom_pad_mask"].repeat_interleave(multiplicity, 0).bool()
++            invalid = ~(pad[:, :, None] & pad[:, None, :])
++            d = d.masked_fill(invalid, float("inf"))
++
++        tmp = torch.full((bm, n_tok, n_atom), float("inf"), device=d.device, dtype=d.dtype)
++        tmp = tmp.scatter_reduce(
++            1, idx[:, :, None].expand(-1, -1, n_atom), d, reduce="amin"
++        )
++        out = torch.full((bm, n_tok, n_tok), float("inf"), device=d.device, dtype=d.dtype)
++        out = out.scatter_reduce(
++            2, idx[:, None, :].expand(-1, n_tok, -1), tmp, reduce="amin"
+         )
++        return torch.nan_to_num(out, posinf=0.0)
+ 
+     def forward(
+         self,
+@@ -107,6 +165,11 @@
+         distogram = (d.unsqueeze(-1) > self.boundaries).sum(dim=-1).long()
+         distogram = self.dist_bin_pairwise_embed(distogram)
+ 
++        if self.contact_distogram:
++            d_min = self._min_atom_distance(x_pred, feats, multiplicity)
++            contact = (d_min.unsqueeze(-1) > self.boundaries).sum(dim=-1).long()
++            distogram = distogram + self.contact_bin_pairwise_embed(contact)
++
+         z = z + self.pairwise_conditioner(z_trunk=z, token_rel_pos_feats=distogram)
+ 
+         pad_token_mask = feats["token_pad_mask"].repeat_interleave(multiplicity, 0)
+@@ -118,11 +181,19 @@
+             .to(torch.bool)
+         )
+         lig_mask = lig_mask * pad_token_mask
++        # P5: clamp to {0, 1}. With a POLYMER binder (P1) the binder sits inside
++        # rec_mask as well as lig_mask, so the three float terms sum to 3 on every
++        # binder-binder pair. This mask is consumed two ways downstream and BOTH
++        # break at 3: triangular_mult.py:113,201 multiplies by it, and
++        # triangular_attention/attention.py:149 computes
++        # `mask_bias = self.inf * (mask - 1)` with inf = 1e9 -- so a 3 becomes a
++        # +2e9 attention bias instead of 0, and softmax collapses onto the
++        # binder-binder keys. See PREFLIGHT_2026-08-22.md.
+         cross_pair_mask = (
+             lig_mask[:, :, None] * rec_mask[:, None, :]
+             + rec_mask[:, :, None] * lig_mask[:, None, :]
+             + lig_mask[:, :, None] * lig_mask[:, None, :]
+-        )
++        ).clamp(max=1)
+         z = self.pairformer_stack(
+             z,
+             pair_mask=cross_pair_mask,
+@@ -149,8 +220,13 @@
+         activation_checkpointing,
+         use_cross_transformer,
+         groups={},
++        balanced_pooling: bool = False,
+     ):
+         super().__init__()
++        self.balanced_pooling = balanced_pooling
++        if balanced_pooling:
++            # zero-init -> exactly the stock uniform mean at step 0
++            self.pool_gate = nn.Parameter(torch.zeros(1))
+         self.affinity_out_mlp = nn.Sequential(
+             nn.Linear(token_z, token_z),
+             nn.ReLU(),
+@@ -194,11 +270,18 @@
+             .to(torch.bool)
+             .unsqueeze(-1)
+         ) * pad_token_mask
++        # P5: clamp BEFORE the diagonal is removed. Here the mask is the weight in
++        # a weighted mean -- `g = sum(z*cpm) / sum(cpm)` below -- so an unclamped 3
++        # does not just gate, it triples the binder-binder block's share of the
++        # pooled readout (measured on a real row: 5.7 % of the total weight rather
++        # than the 2.0 % a uniform mean gives). That is the same quantity P4's
++        # balanced_pooling exists to control, so leaving it here would stack an
++        # uncontrolled 3x underneath a learned gate. See PREFLIGHT_2026-08-22.md.
+         cross_pair_mask = (
+             lig_mask[:, :, None] * rec_mask[:, None, :]
+             + rec_mask[:, :, None] * lig_mask[:, None, :]
+             + (lig_mask[:, :, None] * lig_mask[:, None, :])
+-        ) * (
++        ).clamp(max=1) * (
+             1
+             - torch.eye(lig_mask.shape[1], device=lig_mask.device)
+             .unsqueeze(-1)
+@@ -209,6 +292,21 @@
+             torch.sum(cross_pair_mask, dim=(1, 2)) + 1e-7
+         )
+ 
++        if self.balanced_pooling:
++            no_diag = 1 - torch.eye(
++                lig_mask.shape[1], device=lig_mask.device
++            ).unsqueeze(-1).unsqueeze(0)
++            lig_b = lig_mask.bool()
++            rec_only = rec_mask.bool() & ~lig_b
++            ll = (lig_b[:, :, None] * lig_b[:, None, :]) * no_diag
++            lr = (
++                lig_b[:, :, None] * rec_only[:, None, :]
++                + rec_only[:, :, None] * lig_b[:, None, :]
++            ) * no_diag
++            g_ll = torch.sum(z * ll, dim=(1, 2)) / (torch.sum(ll, dim=(1, 2)) + 1e-7)
++            g_lr = torch.sum(z * lr, dim=(1, 2)) / (torch.sum(lr, dim=(1, 2)) + 1e-7)
++            g = g + self.pool_gate * (0.5 * (g_ll + g_lr) - g)
++
+         g = self.affinity_out_mlp(g)
+ 
+         affinity_pred_value = self.to_affinity_pred_value(g).reshape(-1, 1)
+diff -ruN a/model/modules/confidence.py b/model/modules/confidence.py
+--- a/model/modules/confidence.py	2026-06-12 10:40:20.798598000 +0200
++++ b/model/modules/confidence.py	2026-05-29 10:20:25.000000000 +0200
+@@ -427,8 +427,10 @@
+         pred_distogram_prob = nn.functional.softmax(
+             pred_distogram_logits, dim=-1
+         ).repeat_interleave(multiplicity, 0)
+-        contacts = torch.zeros((1, 1, 1, 64), dtype=pred_distogram_prob.dtype).to(
+-            pred_distogram_prob.device
++        contacts = torch.zeros(
++            (1, 1, 1, 64),
++            dtype=pred_distogram_prob.dtype,
++            device=pred_distogram_prob.device,
+         )
+         contacts[:, :, :, :20] = 1.0
+         prob_contact = (pred_distogram_prob * contacts).sum(-1)
+diff -ruN a/model/modules/confidencev2.py b/model/modules/confidencev2.py
+--- a/model/modules/confidencev2.py	2026-06-12 10:40:20.798598000 +0200
++++ b/model/modules/confidencev2.py	2026-05-29 10:20:25.000000000 +0200
+@@ -434,8 +434,10 @@
+         pred_distogram_prob = nn.functional.softmax(
+             pred_distogram_logits, dim=-1
+         ).repeat_interleave(multiplicity, 0)
+-        contacts = torch.zeros((1, 1, 1, 64), dtype=pred_distogram_prob.dtype).to(
+-            pred_distogram_prob.device
++        contacts = torch.zeros(
++            (1, 1, 1, 64),
++            dtype=pred_distogram_prob.dtype,
++            device=pred_distogram_prob.device,
+         )
+         contacts[:, :, :, :20] = 1.0
+         prob_contact = (pred_distogram_prob * contacts).sum(-1)
+diff -ruN a/model/modules/diffusion.py b/model/modules/diffusion.py
+--- a/model/modules/diffusion.py	2026-06-12 10:40:20.798598000 +0200
++++ b/model/modules/diffusion.py	2026-05-29 10:20:25.000000000 +0200
+@@ -531,9 +531,13 @@
+ 
+             with torch.no_grad():
+                 atom_coords_denoised = torch.zeros_like(atom_coords_noisy)
+-                token_a = torch.zeros(token_repr_shape).to(atom_coords_noisy)
++                token_a = torch.zeros(
++                    token_repr_shape,
++                    device=atom_coords_noisy.device,
++                    dtype=atom_coords_noisy.dtype,
++                )
+ 
+-                sample_ids = torch.arange(multiplicity).to(atom_coords_noisy.device)
++                sample_ids = torch.arange(multiplicity, device=atom_coords_noisy.device)
+                 sample_ids_chunks = sample_ids.chunk(
+                     multiplicity % max_parallel_samples + 1
+                 )
+diff -ruN a/model/modules/diffusionv2.py b/model/modules/diffusionv2.py
+--- a/model/modules/diffusionv2.py	2026-06-12 10:40:20.798598000 +0200
++++ b/model/modules/diffusionv2.py	2026-05-29 10:20:25.000000000 +0200
+@@ -379,7 +379,7 @@
+ 
+             with torch.no_grad():
+                 atom_coords_denoised = torch.zeros_like(atom_coords_noisy)
+-                sample_ids = torch.arange(multiplicity).to(atom_coords_noisy.device)
++                sample_ids = torch.arange(multiplicity, device=atom_coords_noisy.device)
+                 sample_ids_chunks = sample_ids.chunk(
+                     multiplicity % max_parallel_samples + 1
+                 )
+diff -ruN a/model/modules/encoders.py b/model/modules/encoders.py
+--- a/model/modules/encoders.py	2026-06-12 10:40:20.799598200 +0200
++++ b/model/modules/encoders.py	2026-05-29 10:20:25.000000000 +0200
+@@ -510,7 +510,7 @@
+             # only here the multiplicity kicks in because we use the different positions r
+             q = q.repeat_interleave(multiplicity, 0)
+             r_input = torch.cat(
+-                [r, torch.zeros((B * multiplicity, N, 7)).to(r)],
++                [r, torch.zeros((B * multiplicity, N, 7), device=r.device, dtype=r.dtype)],
+                 dim=-1,
+             )
+             r_to_q = self.r_to_q_trans(r_input)
+diff -ruN a/model/modules/encodersv2.py b/model/modules/encodersv2.py
+--- a/model/modules/encodersv2.py	2026-06-12 10:40:20.799598200 +0200
++++ b/model/modules/encodersv2.py	2026-08-20 17:25:21.426369550 +0200
+@@ -67,6 +67,23 @@
+                 feats["cyclic_period"],
+                 torch.zeros_like(feats["cyclic_period"]) + 10000,
+             )
++            # UPSTREAM BUG. cyclic_period is per TOKEN, [B, N]; d_residue is the
++            # pair matrix [B, N, N]. Upstream divides them directly, which numpy
++            # broadcasting aligns from the RIGHT: [B, N] is read as [1, B, N].
++            # At batch_size 1 that is [1, 1, N] and works by accident, which is
++            # why inference never sees it. At batch_size > 1 it is [1, B, N] and
++            # dim 1 collides (N vs B) -> RuntimeError.
++            #
++            # It only fires when a cyclic entity is present, so the SMILES arm
++            # never hits it either: a NONPOLYMER ligand carries cyclic_period 0.
++            # Residue-encoded cyclic peptides are 3.6% of this dataset, so with
++            # batch 4 it crashes within a few steps.
++            #
++            # [:, :, None] gives the period of token i. cyclic_period is a
++            # per-CHAIN property, so for any pair inside one chain period_i ==
++            # period_j and the choice is immaterial; cross-chain pairs have their
++            # d_residue overwritten by the different-chain bucket below anyway.
++            period = period[:, :, None]
+             d_residue = (d_residue - period * torch.round(d_residue / period)).long()
+ 
+         d_residue = torch.clip(
+diff -ruN a/model/modules/utils.py b/model/modules/utils.py
+--- a/model/modules/utils.py	2026-06-12 10:40:20.799598200 +0200
++++ b/model/modules/utils.py	2026-05-29 10:20:25.000000000 +0200
+@@ -13,6 +13,18 @@
+ 
+ LinearNoBias = partial(Linear, bias=False)
+ 
++def autocast_device_type(device_type: str) -> str:
++    """Return a device_type string accepted by ``torch.autocast``.
++
++    When autocast is used with ``enabled=False`` (to disable autocasting),
++    PyTorch still validates the device_type. MPS was not a valid autocast
++    device type until PyTorch 2.4. Since ``enabled=False`` is a no-op, we
++    fall back to ``"cpu"``, which is always accepted.
++    """
++    from torch.amp.autocast_mode import is_autocast_available
++
++    return device_type if is_autocast_available(device_type) else "cpu"
++
+ 
+ def exists(v):
+     return v is not None

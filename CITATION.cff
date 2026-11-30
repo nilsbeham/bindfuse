@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software or data, please cite the thesis below."
+title: "bindfuse: fine-tuning and fusion for protein-peptide binding-affinity prediction"
+authors:
+  - family-names: Beham
+    given-names: Nils
+repository-code: "https://github.com/nilsbeham/bindfuse"
+license: MIT
+references:
+  - type: thesis
+    title: "Fine-Tuning and Fusion: Towards Accurate Protein-Peptide Binding-Affinity Prediction"
+    thesis-type: "Bachelor's Thesis"
+    authors:
+      - family-names: Beham
+        given-names: Nils
+    institution:
+      name: "Technische Universität München, School of Natural Sciences"
+    year: 2026
+    month: 9

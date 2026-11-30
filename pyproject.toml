@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bindfuse"
+version = "0.1.0"
+description = "Fine-tuning and fusion for protein-peptide binding-affinity prediction"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Nils Beham" }]
+keywords = ["cyclic peptides", "binding affinity", "Boltz-2", "structure prediction"]
+dependencies = []
+
+[project.optional-dependencies]
+# reproduce/ needs nothing beyond the standard library, on purpose.
+pipeline = ["rdkit>=2024.3", "numpy>=1.26", "pandas>=2.0", "requests>=2.31", "biopython>=1.83"]
+
+[project.urls]
+Repository = "https://github.com/nilsbeham/bindfuse"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100

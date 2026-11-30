@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+wandb/
+.ipynb_checkpoints/
+*.nbi
+*.nbc
+# never commit weights, caches or run trees
+*.ckpt
+*.pt
+*.npz
+*.pkl
+!data/**/*.npz
+.DS_Store
