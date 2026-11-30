@@ -103,9 +103,17 @@ not retained. Both groups are listed there by name.
 | 2 | 1 GPU | hours | per-arm predictions, from released weights + cached trunk representations; **done for all four arms, see `docs/RESCORE.md`** (the vanilla arm within its run-to-run variance) |
 | 3 | 1 GPU | weeks | pose regeneration and retraining from scratch |
 
-Tier 2 and 3 artifacts (weights, predicted structures and ~730 GB of cached Boltz-2 trunk
-representations) are published separately on Hugging Face. This repository stays small and
-self-contained: **the headline claims verify with no network access at all.**
+Tier 2 artifacts are published on Hugging Face:
+
+| | what |
+|---|---|
+| [**nilsbeham/bindfuse**](https://huggingface.co/nilsbeham/bindfuse) | the fine-tuned checkpoints for all four arms, 6.2 GB, with their training configs, the validation record each was selected from, and the EMA verification logs |
+| [**nilsbeham/bindfuse-data**](https://huggingface.co/datasets/nilsbeham/bindfuse-data) | the measurement index, every split, 3,314 predicted training poses and the per-row predictions of all four models, 1.1 GB |
+
+Not published: the ~730 GB of cached Boltz-2 trunk representations, the raw training
+checkpoints with their optimiser state, and the rows whose upstream is PDBbind. This
+repository stays small and self-contained: **the headline claims verify with no network access
+at all.**
 
 ## Layout
 
