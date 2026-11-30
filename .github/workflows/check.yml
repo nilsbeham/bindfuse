@@ -16,5 +16,7 @@ jobs:
         run: |
           python tools/build_dataset_table.py
           git diff --exit-code -- data/splits/dataset.csv
+      - name: src/bindfuse/ is a well formed package and every import resolves
+        run: python reproduce/check_imports.py
       - name: Reproduce every checkable value in the thesis
         run: python reproduce/check_thesis.py

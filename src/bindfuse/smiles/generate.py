@@ -109,7 +109,7 @@ from rdkit import Chem
 from rdkit.Chem import RWMol, AllChem
 from dataclasses import dataclass
 import p2smi.utilities.smilesgen as sg
-from extend_p2smi import inject_missing_aas
+from .extend_p2smi import inject_missing_aas
 
 inject_missing_aas(verbose=False)
 
@@ -191,7 +191,7 @@ def get_residue_name(ccd_code: str) -> str:
             return n
     # Last resort: fetch from RCSB, validate, inject, and cache for future runs.
     try:
-        from extend_p2smi import fetch_and_inject
+        from .extend_p2smi import fetch_and_inject
         return fetch_and_inject(ccd_code)
     except Exception as exc:
         # Surface the real cause (network down vs. not-a-peptide vs. bad SMILES)

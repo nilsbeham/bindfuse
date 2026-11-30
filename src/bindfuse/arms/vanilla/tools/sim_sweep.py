@@ -3,7 +3,7 @@
 import os, sys, json
 sys.path.insert(0, "/home/nilsbeham/boltz_finetune/run_003_arch_verify/tools")
 import numpy as np, torch
-from sim_losses import make_data, run, true_weights, evaluate
+from .sim_losses import make_data, run, true_weights, evaluate
 
 D = 32
 CONFIGS = {

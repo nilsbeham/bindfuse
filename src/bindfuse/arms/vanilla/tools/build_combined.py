@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from build_dataset import build_structure, ligand_mw, TIER_WEIGHT, DEFAULT_WEIGHT
+from .build_dataset import build_structure, ligand_mw, TIER_WEIGHT, DEFAULT_WEIGHT
 from dataclasses import asdict
 
 NONPOLYMER = 3

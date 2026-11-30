@@ -22,9 +22,9 @@ from boltz.data.module.trainingv3 import BoltzTrainingDataModule, DataConfig
 from hydra import compose, initialize_config_dir
 from hydra.core.global_hydra import GlobalHydra
 
-from callbacks.param_monitor import AffinityParamMonitor
-from callbacks.progress_printer import TrainingProgressPrinter
-from callbacks.affinity_monitor import AffinityMonitor
+from .callbacks.param_monitor import AffinityParamMonitor
+from .callbacks.progress_printer import TrainingProgressPrinter
+from .callbacks.affinity_monitor import AffinityMonitor
 
 
 @dataclass

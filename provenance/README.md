@@ -21,20 +21,23 @@ The published predictions are `data/predictions/ppikb_posec_2026-08-04.csv`
 `MANIFEST.tsv`, which `reproduce/check_manifest.py` verifies.
 `reproduce/table_a2.py` asserts all 22 of Table A.2's values from it.
 
-### Seven modules differ from `src/`
+### Nine modules differ from `src/`
 
 The run finished 2026-08-04 21:08. Seven of its thirteen modules were edited afterwards, so
-`src/bindfuse/` carries later versions:
+`src/bindfuse/` carries later versions. Two more diverged when `src/bindfuse/` was made an
+importable package: their import statements were rewritten, nothing else.
 
 | module | this snapshot | `src/bindfuse/` |
 |---|---|---|
-| `Boltz2_predictor.py` | `9ec807e5…` | `7ac031ff…` |
-| `affinity_experimental_driver.py` | `d6e2bd31…` | `b672d51a…` |
+| `Boltz2_predictor.py` | `9ec807e5…` | `47f2b6c9…` |
+| `affinity_experimental_driver.py` | `d6e2bd31…` | `19e154b4…` |
 | `peptide_completion.py` | `b8919c6a…` | `b87aacd8…` |
-| `ppikb_boltzina_pipeline.py` | `40898e57…` | `8f73f5cb…` |
-| `smiles_gen.py` | `8366f2f2…` | `9134f3f5…` |
+| `ppikb_boltzina_pipeline.py` | `40898e57…` | `3cc2d8b4…` |
+| `smiles_gen.py` | `8366f2f2…` | `a3eda0aa…` |
 | `pose_inputs.py` | `d4bd7df2…` | `b7ca2231…` |
 | `calculate_rmsd.py` | `3a483648…` | `5c1aca44…` (edited for release) |
+| `msa_align.py` | `0a2954d2…` | `f6a6e48f…` (import rewritten) |
+| `msa_cache.py` | `aba08786…` | `2e6f009c…` (import rewritten) |
 
 `calculate_rmsd.py` is the one deliberate divergence. Upstream of this repository it
 defaulted its results directory to a hardcoded `~/Desktop/…` path on one machine and called
@@ -43,14 +46,21 @@ user's Desktop. `src/bindfuse/poses/rmsd.py` reads `BINDFUSE_RESULTS_DIR` (or `-
 instead and creates nothing at import. The computation is untouched; the snapshot preserves
 exactly what ran.
 
-The other six (`detect_cyclization`, `extend_p2smi`, `msa_align`,
-`msa_cache`, `peptide_caps`, `peptide_chain_select`) are byte-identical to `src/`.
+`msa_align.py` and `msa_cache.py` are the second deliberate divergence, and the smaller one.
+The two modules import each other, and as flat scripts they did so by bare name, which no
+longer resolves once they sit inside a package. Each had exactly one line changed, `import
+msa_cache` to `from . import msa_cache` and the reverse. `reproduce/check_imports.py`
+enforces that no bare name import returns. Every other line, and all behaviour, is
+untouched; the snapshot preserves exactly what ran.
+
+The other four (`detect_cyclization`, `extend_p2smi`, `peptide_caps`,
+`peptide_chain_select`) are byte-identical to `src/`.
 
 `pose_inputs.py` at `d4bd7df2…` (10,863 B) exists **only** in this snapshot. There is no
 `.bak` of it anywhere else.
 
 **To reproduce Figure 4.2 / 4.3 / Table A.2 exactly, run this snapshot, not `src/`.**
-`reproduce/check_provenance.py` verifies the snapshot is intact, that the seven-way
+`reproduce/check_provenance.py` verifies the snapshot is intact, that the nine-way
 divergence is still exactly as recorded above, and that each `src/` hash in the table
 is still the one printed.
 

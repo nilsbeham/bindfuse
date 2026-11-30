@@ -63,7 +63,7 @@ from pathlib import Path
 import requests
 import yaml
 
-import msa_cache                      # sequence-keyed MSA reuse; see MSA_POLICY.md
+from ..core import msa_cache                      # sequence-keyed MSA reuse; see MSA_POLICY.md
 
 # Anchor all default paths relative to this script's own location, so the
 # script works correctly regardless of which directory it is invoked from.

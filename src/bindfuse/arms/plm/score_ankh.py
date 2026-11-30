@@ -24,7 +24,7 @@ import torch
 from scipy.stats import pearsonr, spearmanr
 
 sys.path.insert(0, str(Path(__file__).parent))
-from train_ankh import build_model, encode, load_rows, make_batches, predict  # noqa: E402
+from .train_ankh import build_model, encode, load_rows, make_batches, predict  # noqa: E402
 
 HERE = Path(__file__).parent
 RES = HERE / "results"

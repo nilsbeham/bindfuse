@@ -544,7 +544,7 @@ def apply_policy(record, struct, processed_msa_dir, source_dirs, pdb_id,
             # folding run never happened. Imported lazily — msa_cache imports this
             # module, so a top-level import would be circular.
             try:
-                import msa_cache
+                from . import msa_cache
                 src = msa_cache.get_cache().find_source_for(chain_seq)
             except Exception:                                      # noqa: BLE001
                 src = None

@@ -20,7 +20,7 @@ from rdkit import Chem, RDLogger
 
 RDLogger.DisableLog("rdApp.*")
 sys.path.insert(0, "/home/nilsbeham/boltz2_project")
-from smiles_to_sequence import reconstruct, REFERENCE, N_NCAA_REF  # noqa: E402
+from ..smiles_to_sequence import reconstruct, REFERENCE, N_NCAA_REF  # noqa: E402
 
 CORR = "/home/nilsbeham/Desktop/Training Data/chembl_peptide_affinity_corrected.csv"
 BDB = "/home/nilsbeham/Desktop/Training Data/bindingdb_peptide_affinity_cleaned.csv"

@@ -78,8 +78,8 @@ _aminodata = smiles_gen.sg.aminodata
 import detect_cyclization as dc                          # noqa: E402
 import peptide_caps                                      # noqa: E402  (terminal ACE/NH2 belong to the measured molecule)
 import peptide_chain_select as pcs                       # noqa: E402  (is_cap_residue for the cleaning predicate)
-import msa_align                                         # noqa: E402  (the one MSA policy)
-import pose_inputs                                       # noqa: E402  (self-contained manifest; no Pose A dependency)
+from ...core import msa_align                                         # noqa: E402  (the one MSA policy)
+from .. import pose_inputs                                       # noqa: E402  (self-contained manifest; no Pose A dependency)
 from calculate_rmsd import get_ca_residues               # noqa: E402
 from Boltz2_predictor import boltz_to_delta_g            # = -(6 - y) * 1.364   # noqa: E402
 

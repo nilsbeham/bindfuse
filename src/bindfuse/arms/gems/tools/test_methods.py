@@ -9,6 +9,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# peptide_ensemble.py is published at the repository root, in fusion/, not inside
+# this package: it is the combiner, and this module is run with fusion/ on sys.path.
 import peptide_ensemble as pe   # noqa: E402
 
 FAIL = []

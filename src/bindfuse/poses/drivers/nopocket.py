@@ -47,7 +47,7 @@ Usage:
 # residue SMILES from those tables.  inject_missing_aas() must run before any of
 # that machinery is exercised.  (smiles_gen also calls it on import, but we call
 # it explicitly here to make the ordering contract obvious and self-contained.)
-from extend_p2smi import inject_missing_aas
+from ...smiles.extend_p2smi import inject_missing_aas
 inject_missing_aas(verbose=False)
 
 # ── Standard library ──────────────────────────────────────────────────────────

@@ -22,9 +22,9 @@ from boltz.data.module.trainingv3 import BoltzTrainingDataModule, DataConfig
 from hydra import compose, initialize_config_dir
 from hydra.core.global_hydra import GlobalHydra
 
-from callbacks.param_monitor import AffinityParamMonitor
-from callbacks.progress_printer import TrainingProgressPrinter
-from callbacks.affinity_monitor import AffinityMonitor
+from .callbacks.param_monitor import AffinityParamMonitor
+from .callbacks.progress_printer import TrainingProgressPrinter
+from .callbacks.affinity_monitor import AffinityMonitor
 
 
 @dataclass
@@ -201,7 +201,7 @@ def train(raw_config: str, args: list[str]) -> None:  # noqa: C901, PLR0912, PLR
         if _strategy != "keep":
             # harness/train/trainv2.py -> the run root that holds reinit.py
             sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-            from reinit import apply_strategy
+            from ..reinit import apply_strategy
 
             apply_strategy(
                 model_module, _strategy,

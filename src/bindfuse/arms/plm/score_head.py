@@ -11,7 +11,7 @@ import argparse, json, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from train_head import (BASE_CFG, Cache, CachedBackbone, HERE, assay_batches,
+from .train_head import (BASE_CFG, Cache, CachedBackbone, HERE, assay_batches,
                         build, evaluate)
 
 import random

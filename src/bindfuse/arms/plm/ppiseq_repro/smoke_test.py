@@ -65,6 +65,9 @@ def _patched_load(*args, **kwargs):
 # patching the module attribute is sufficient.
 ppi_datasets.load_ppi_dataset = _patched_load
 
+# Upstream PPISeq's own train.py, not shipped here: this module is run from inside a
+# PPISeq checkout, with that directory on sys.path. It is the one import in src/ that
+# does not resolve within this package.
 import train  # noqa: E402
 
 if __name__ == "__main__":

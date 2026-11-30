@@ -35,7 +35,7 @@ from omegaconf import OmegaConf
 from scipy.stats import pearsonr, spearmanr
 
 sys.path.insert(0, str(Path(__file__).parent))
-from train_head import BASE_CFG, Cache, CachedBackbone, HERE, assay_batches, build, run_head
+from .train_head import BASE_CFG, Cache, CachedBackbone, HERE, assay_batches, build, run_head
 
 # Monoisotopic-ish average residue masses; canonical only by construction, and
 # build_plm_dataset_v2.py guarantees that, so an unknown letter is a bug not a

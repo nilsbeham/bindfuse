@@ -16,7 +16,8 @@ import sys
 sys.argv = [a for a in sys.argv if a != "--no-rcsb"] + (
     ["--no-rcsb"] if "--no-rcsb" in sys.argv else [])
 
-import build_peptide_affinity_expanded as B  # noqa: E402
+# build_peptide_affinity_expanded.py is published as chembl_pull_expanded.py.
+from . import chembl_pull_expanded as B  # noqa: E402
 
 CACHE = "/home/nilsbeham/boltz2_project/_chembl2_cache"
 B.CACHE_DIR = CACHE

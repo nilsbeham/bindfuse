@@ -9,7 +9,7 @@ question. So: pretrain on held-out assays, then fine-tune, then measure.
 import sys
 sys.path.insert(0, "/home/nilsbeham/boltz_finetune/run_003_arch_verify/tools")
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
-from sim_losses import make_data, true_weights, evaluate, assay_batches, pair_term, var_hinge
+from .sim_losses import make_data, true_weights, evaluate, assay_batches, pair_term, var_hinge
 
 D = 32
 

@@ -132,4 +132,5 @@ def main() -> None:
     print(f"{a.out}: {len(ids)} rows, {len(cols)} columns")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -38,7 +38,7 @@ import json
 import os
 from pathlib import Path
 
-import msa_align
+from . import msa_align
 
 #: Default cache location. One directory of `<key>.csv` plus an index.
 DEFAULT_CACHE_DIR = Path("/home/nilsbeham/boltz2_project/msa_cache")

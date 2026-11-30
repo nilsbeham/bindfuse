@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import numpy as np, pandas as pd, torch
 from omegaconf import OmegaConf
 from scipy.stats import pearsonr, spearmanr
-from train_head import BASE_CFG, Cache, CachedBackbone, HERE, assay_batches, build, run_head
+from ..train_head import BASE_CFG, Cache, CachedBackbone, HERE, assay_batches, build, run_head
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--head", required=True, type=Path)

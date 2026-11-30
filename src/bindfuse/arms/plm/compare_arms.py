@@ -24,7 +24,7 @@ import pandas as pd
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
-from score_v2 import metrics, mw
+from .score_v2 import metrics, mw
 
 HERE = Path(__file__).parent
 RESIDUE = Path("/home/nilsbeham/boltz_residue_finetune_2026-08-20/results/per_complex_test.csv")

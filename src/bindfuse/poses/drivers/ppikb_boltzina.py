@@ -66,7 +66,7 @@ import detect_cyclization as dc                                   # noqa: E402
 import peptide_chain_select as pcs                                # noqa: E402
 import peptide_completion as pcomp                                # noqa: E402
 import peptide_caps                                               # noqa: E402
-import msa_align                                                  # noqa: E402
+from ...core import msa_align                                                  # noqa: E402
 
 # Reuse the experimental-pose driver wholesale (cleaning, mol assembly, conformer
 # injection, complex CIF, boltzina scoring helpers).

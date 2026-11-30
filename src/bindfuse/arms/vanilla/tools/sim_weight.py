@@ -8,7 +8,7 @@ a cause. If they look the same, the bug is real but incidental -- say so.
 import sys
 sys.path.insert(0,"/home/nilsbeham/boltz_finetune/run_003_arch_verify/tools")
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
-from sim_losses import make_data, true_weights, evaluate, assay_batches, pair_term
+from .sim_losses import make_data, true_weights, evaluate, assay_batches, pair_term
 D=32
 def net(): return nn.Sequential(nn.Linear(D,64),nn.GELU(),nn.Linear(64,64),nn.GELU(),nn.Linear(64,1))
 def pretrain(W,skill,seed,steps=500):

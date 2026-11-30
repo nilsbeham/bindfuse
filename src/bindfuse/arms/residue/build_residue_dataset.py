@@ -95,7 +95,7 @@ def link(src: Path, dst: Path) -> None:
 # ---------------------------------------------------------------- stage ----
 def stage(out: Path, limit: int | None) -> int:
     sys.path.insert(0, str(P))
-    import msa_cache as mc
+    from ...core import msa_cache as mc
 
     caches = [mc.get_cache(d) for d in MSA_CACHES]
     indir = out / "staging" / "in"

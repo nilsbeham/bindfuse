@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from build_dataset import build_structure  # noqa: E402
+from .build_dataset import build_structure  # noqa: E402
 from dataclasses import asdict  # noqa: E402
 
 

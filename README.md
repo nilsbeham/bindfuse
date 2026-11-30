@@ -53,8 +53,9 @@ which is a rounding-convention difference rather than a mismatch.
 | Table A.13: all nine untuned baselines on the fusion arena | 18 | `reproduce/table_a13.py` |
 | **§3.6 split sizes: the union of the four arms reconstructs 1,003 / 726 exactly** | 9 | `reproduce/check_splits.py` |
 | dataset row counts quoted in §3.1, §3.2, §3.5, §4.4 | 7 | `reproduce/check_thesis.py` |
-| provenance snapshot integrity: 13 modules, 7 known to differ from `src/` | 13 | `reproduce/check_provenance.py` |
+| provenance snapshot integrity: 13 modules, 9 known to differ from `src/` | 13 | `reproduce/check_provenance.py` |
 | **checkpoint selection: every reported checkpoint is the validation arg-max** | 3 | `reproduce/check_selection.py` |
+| `src/bindfuse/` imports: 169 modules parse, 35 relative imports resolve, 21 packages | 169 | `reproduce/check_imports.py` |
 
 `docs/COVERAGE.md` is the other half of this table: which thesis objects are **not**
 asserted, and why each one cannot be. Two appendix tables partial out an interface-residue
@@ -76,10 +77,10 @@ self-contained: **the headline claims verify with no network access at all.**
 ## Layout
 
 ```
-src/bindfuse/            NOTE: currently a source archive, not an importable package
-                         -- see "Known limitation" below
-  stats.py  the correlation helpers reproduce/ imports -- importable
-  fusion.py the de-biased mean (§3.11), reimplemented for reproduce/ -- importable
+src/bindfuse/            the pipeline as it was run, as an importable package;
+                         most modules need GPU-side dependencies, see below
+  stats.py  the correlation helpers reproduce/ imports
+  fusion.py the de-biased mean (§3.11), reimplemented for reproduce/
   core/     shared foundation: chain selection (§3.3), MSA alignment and cache
   smiles/   §3.2   SMILES generation, cyclization from atom positions, NCAAs, caps
   poses/    §3.3-3.5   Pose A/B/C prediction, Boltzina drivers, RMSD metrics
@@ -100,7 +101,12 @@ patches/    the two third-party changes, with idempotent appliers, and the resid
             arm's boltz 2.2.1 patch series
 envs/       seven pip freezes, one per environment used
 docs/       COVERAGE.md (what is and is not asserted), counts.md, table_4_2.md
+thesis/     thesis.pdf, the submitted document every section and table number here
+            refers to
 ```
+
+Every `§` and table reference in this repository points into `thesis/thesis.pdf`, so the
+numbering resolves without leaving the repository.
 
 `docs/counts.md` maps every row count printed
 in the thesis to the file that produces it: the four arms have different n because each
@@ -110,24 +116,42 @@ drops rows it cannot represent.
 Table 4.2 uses the paired-Cα one; filtering on the other gives 427 rows where the table
 says 466.
 
-## Known limitation
+## What src/ is, and what it needs to run
 
 `src/bindfuse/` holds the pipeline **as it was run**. The modules were written as flat
-scripts importing each other by bare name, and grouping them into packages here did not
-rewrite those imports, so `import bindfuse.poses.rmsd` does not currently work. They are
-published for reading and provenance, not as an installable library. The exceptions are
-`stats.py` and `fusion.py`, which import cleanly and are what `reproduce/` uses.
-`fusion.py` is a reimplementation of the combiner written for this release; the code that
-ran is in `provenance/fusion-2026-08-31/`.
+scripts that imported each other by bare name; grouping them into packages made every one
+of those imports a latent failure, so the 35 cross-module imports were rewritten as
+explicit relative imports and every directory was given an `__init__.py`. The tree is now
+a proper package: `import bindfuse.poses.rmsd` works, with `src/` on the path.
 
-`src/bindfuse/arms/` is the same: the four arms are published at the paths they occupied on
-the machines that ran them, imports and absolute run paths intact, so the published tree
-matches what ran. The `paths_*.yaml` files are the run configs verbatim.
+`reproduce/check_imports.py` asserts this and runs in CI. It reads the source with `ast`
+and never executes it, so it needs only the standard library: 169 modules parse, 21
+packages, every relative import resolves to a file that exists, and no import of a bare
+name collides with a module in the tree. Three imports deliberately leave the package and
+are listed in that script: two reach the combiner at `fusion/peptide_ensemble.py`, which is
+published at the repository root rather than under `src/` and whose presence the check
+asserts, and one reaches upstream PPISeq's own `train.py`, which is not redistributed here.
 
-`reproduce/`, `tools/` and the `patches/` appliers are unaffected: they need only the
-standard library (`reproduce/` adds `src/` to its path for `stats.py` and `fusion.py`), and
-`reproduce/` and `tools/` run in CI: `.github/workflows/check.yml`, one ubuntu-latest /
-Python 3.12 job.
+Importing is not running. 41 modules import on the standard library alone; the other 128
+need PyTorch, Boltz-2, Lightning, hydra, RDKit, Biopython, pandas, SciPy, gemmi, parasail
+or `datasets`, and the four arms need a GPU and the fine-tuned weights as well. The seven
+`envs/` pip freezes record the exact environments used. Five tools in `arms/` are top level
+scripts with no `__main__` guard, so they parse but do their work on import: `plm/tools/`
+`pick_lr.py`, `pick_lr_stable.py`, `pick_stage2.py`, `summarize_runs.py` and
+`vanilla/apply_split_v2.py`. Three of those selected published hyperparameters, so their
+bodies are left exactly as they ran rather than restructured; run them with `python -m`.
+
+`src/bindfuse/arms/` is otherwise published at the paths the four arms occupied on the
+machines that ran them, absolute run paths intact, so the published tree matches what ran.
+The `paths_*.yaml` files are the run configs verbatim.
+
+`stats.py` and `fusion.py` are what `reproduce/` uses. `fusion.py` is a reimplementation of
+the combiner written for this release; the code that ran is in
+`provenance/fusion-2026-08-31/`.
+
+`reproduce/`, `tools/` and the `patches/` appliers need only the standard library
+(`reproduce/` adds `src/` to its path for `stats.py` and `fusion.py`), and `reproduce/` and
+`tools/` run in CI: `.github/workflows/check.yml`, one ubuntu-latest / Python 3.12 job.
 
 **What tier 1 does not prove.** Nothing in `reproduce/` loads a checkpoint or runs a forward
 pass. The checks prove that the published statistics follow from the released predictions,

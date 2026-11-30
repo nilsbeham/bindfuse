@@ -75,6 +75,7 @@ def main() -> int:
         "Table A.13": run("table_a13.py"),
         "split sizes": run("check_splits.py"),
         "provenance": run("check_provenance.py"),
+        "src/ imports": run("check_imports.py"),
         "manifest": run("check_manifest.py"),
         "selection": run("check_selection.py"),
     }

@@ -72,7 +72,7 @@ from rdkit.Chem import Descriptors
 # Inject the 25 missing amino acids into p2smi before anything else uses it.
 # This must happen before importing p2smi.fasta2smi so that the amino-acid
 # lookup tables are fully populated when fasta2smi starts processing.
-from extend_p2smi import inject_missing_aas
+from ...smiles.extend_p2smi import inject_missing_aas
 inject_missing_aas(verbose=False)
 
 import p2smi.utilities.smilesgen as sg
