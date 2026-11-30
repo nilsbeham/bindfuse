@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, "/home/nilsbeham/boltz2_project")
-import peptide_ncaa_flag as NC  # noqa: E402
+from . import ncaa_flag as NC  # noqa: E402
 
 SRC = "/home/nilsbeham/Desktop/Training Data/chembl_peptide_affinity_corrected.csv"
 OUT = "/home/nilsbeham/Desktop/Training Data/chembl_peptide_affinity_cleaned.csv"

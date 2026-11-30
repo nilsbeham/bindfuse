@@ -61,17 +61,17 @@ from rdkit.Chem import AllChem, Descriptors                      # noqa: E402
 if not hasattr(AllChem, "Descriptors"):     # boltz schema.py references AllChem.Descriptors
     AllChem.Descriptors = Descriptors
 
-import smiles_gen                                                 # noqa: E402 (injects NCAAs)
-import detect_cyclization as dc                                   # noqa: E402
-import peptide_chain_select as pcs                                # noqa: E402
-import peptide_completion as pcomp                                # noqa: E402
-import peptide_caps                                               # noqa: E402
+from ...smiles import generate as smiles_gen  # noqa: E402 (injects NCAAs)
+from ...smiles import cyclization as dc  # noqa: E402
+from ...core import chains as pcs  # noqa: E402
+from .. import completion as pcomp  # noqa: E402
+from ...smiles import caps as peptide_caps  # noqa: E402
 from ...core import msa_align                                                  # noqa: E402
 
 # Reuse the experimental-pose driver wholesale (cleaning, mol assembly, conformer
 # injection, complex CIF, boltzina scoring helpers).
-import affinity_experimental_driver as ed                        # noqa: E402
-from affinity_experimental_driver import (                       # noqa: E402
+from . import experimental as ed  # noqa: E402
+from .experimental import (                       # noqa: E402
     identify_chains,
     build_mol,
     _canonical_atom_order,
@@ -97,7 +97,7 @@ from boltzina.affinity.predict_affinity import (                 # noqa: E402
     load_boltz2_model,
     predict_affinity,
 )
-from Boltz2_predictor import boltz_to_delta_g                    # noqa: E402
+from ..predictor import boltz_to_delta_g                    # noqa: E402
 
 DEFAULT_XLSX = SCRIPT_DIR / "Affinity_Dataset_branch_.xlsx"
 DEFAULT_OUT_DIR = SCRIPT_DIR / "ppikb_boltzina_run"

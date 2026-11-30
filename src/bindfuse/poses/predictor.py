@@ -1641,7 +1641,7 @@ def _ligand_ca_atom_names(smiles: str) -> "list[str] | None":
     try:
         from rdkit import Chem
         from rdkit.Chem import AllChem
-        from calculate_rmsd import find_ca_indices
+        from .rmsd import find_ca_indices
         from boltz.data.parse.schema import standardize
     except Exception as exc:  # pragma: no cover - import environment issue
         log("shape", "WARNING", f"ligand atom naming unavailable (import failed: {exc})")

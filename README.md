@@ -19,6 +19,35 @@ The first finding is negative: **out of the box, Boltz-2's
 affinity head is a weak predictor for peptides and largely tracks molecular weight.**
 Sections §4.2 to §4.4 document that, and this repository reproduces it.
 
+## Core results
+
+Test set Pearson *r*, each model before and after fine-tuning. The untuned column is the
+variant of each model that entered the untuned fusion (Table A.13); *n* differs because the
+PLM arm cannot represent every complex.
+
+| model | encoding | *n* | untuned *r* | fine-tuned *r* |
+|---|---|---|---|---|
+| Boltz-2 affinity head | SMILES tokenisation | 675 | +0.260 | **+0.443** |
+| Boltz-2 affinity head | residue tokenisation | 675 | +0.063 | **+0.435** |
+| Ankh2-Ext1 with LoRA | sequence pair | 446 | +0.187 | **+0.340** |
+| GEMS | interface graph | 675 | +0.374 | **+0.440** |
+| **de-biased mean of all four** | score fusion | 675 | +0.435 | **+0.573** |
+
+The fusion is better than every model it combines, and the gain survives controlling for
+molecular weight, which is what the untuned head was mostly tracking:
+
+| four-model fusion | *n* | *r* | MAE (kcal/mol) | *R*² | *r* controlled for MW |
+|---|---|---|---|---|---|
+| untuned | 675 | +0.435 | 1.63 | 0.183 | +0.400 |
+| fine-tuned | 675 | **+0.573** | **1.46** | **0.323** | **+0.551** |
+
+Only the two affinity heads are updated: 8.74 M of Boltz-2's 515 M parameters, 1.7 %. The
+trunk, structure and confidence modules stay frozen throughout (§3.8).
+
+Every number above is reproduced from released files by `reproduce/table_4_5.py`,
+`reproduce/table_4_5_untuned.py` and `reproduce/table_a13.py`, in under a second each, with
+no GPU and no network.
+
 ## Verify it yourself
 
 No GPU, no downloads, no accounts. The data needed to check every value is in this repo.
@@ -33,6 +62,10 @@ provenance snapshot and checkpoint selection rather than printed numbers) and ex
 non-zero if any of them fails. It uses the standard library only: no numpy, no scipy.
 **The headline number is among them**: `reproduce/table_4_5.py` refits the combiner on
 validation and recomputes r = +0.573 on the 675-row test set in under a second.
+
+To use the code rather than only check it, `pip install .` gives you an importable
+package; `docs/INSTALL.md` has the dependency extras, the exact environments and the two
+projects that are not on PyPI.
 
 Currently verified: 181 values across 9 tables and 4 structural checks. Correlations
 are compared at a tolerance of 5e-4 or 6e-4; the fused MAE (printed to two decimals) and
@@ -53,9 +86,9 @@ which is a rounding-convention difference rather than a mismatch.
 | Table A.13: all nine untuned baselines on the fusion arena | 18 | `reproduce/table_a13.py` |
 | **§3.6 split sizes: the union of the four arms reconstructs 1,003 / 726 exactly** | 9 | `reproduce/check_splits.py` |
 | dataset row counts quoted in §3.1, §3.2, §3.5, §4.4 | 7 | `reproduce/check_thesis.py` |
-| provenance snapshot integrity: 13 modules, 9 known to differ from `src/` | 13 | `reproduce/check_provenance.py` |
+| provenance snapshot integrity: 13 modules, 11 known to differ from `src/` | 13 | `reproduce/check_provenance.py` |
 | **checkpoint selection: every reported checkpoint is the validation arg-max** | 3 | `reproduce/check_selection.py` |
-| `src/bindfuse/` imports: 169 modules parse, 35 relative imports resolve, 21 packages | 169 | `reproduce/check_imports.py` |
+| `src/bindfuse/` imports: 169 modules parse, 21 packages, 90 relative and 1,201 absolute imports resolve | 169 | `reproduce/check_imports.py` |
 
 `docs/COVERAGE.md` is the other half of this table: which thesis objects are **not**
 asserted, and why each one cannot be. Two appendix tables partial out an interface-residue
@@ -100,7 +133,8 @@ analysis/   the §4.4 confidence analysis as it was run
 patches/    the two third-party changes, with idempotent appliers, and the residue
             arm's boltz 2.2.1 patch series
 envs/       seven pip freezes, one per environment used
-docs/       COVERAGE.md (what is and is not asserted), counts.md, table_4_2.md
+docs/       INSTALL.md, COVERAGE.md (what is and is not asserted), counts.md,
+            RESCORE.md, table_4_2.md
 thesis/     thesis.pdf, the submitted document every section and table number here
             refers to
 ```
@@ -124,22 +158,28 @@ of those imports a latent failure, so the 35 cross-module imports were rewritten
 explicit relative imports and every directory was given an `__init__.py`. The tree is now
 a proper package: `import bindfuse.poses.rmsd` works, with `src/` on the path.
 
-`reproduce/check_imports.py` asserts this and runs in CI. It reads the source with `ast`
-and never executes it, so it needs only the standard library: 169 modules parse, 21
-packages, every relative import resolves to a file that exists, and no import of a bare
-name collides with a module in the tree. Three imports deliberately leave the package and
-are listed in that script: two reach the combiner at `fusion/peptide_ensemble.py`, which is
-published at the repository root rather than under `src/` and whose presence the check
-asserts, and one reaches upstream PPISeq's own `train.py`, which is not redistributed here.
+A second class came from the release renames: modules that are still here under a
+different name were imported by their pre release name, `smiles_gen` for
+`smiles/generate.py` and nine more. Those 55 sites were rewritten too, each keeping the
+original bare name as an alias so no call site changed.
 
-Importing is not running. 41 modules import on the standard library alone; the other 128
-need PyTorch, Boltz-2, Lightning, hydra, RDKit, Biopython, pandas, SciPy, gemmi, parasail
-or `datasets`, and the four arms need a GPU and the fine-tuned weights as well. The seven
-`envs/` pip freezes record the exact environments used. Five tools in `arms/` are top level
-scripts with no `__main__` guard, so they parse but do their work on import: `plm/tools/`
-`pick_lr.py`, `pick_lr_stable.py`, `pick_stage2.py`, `summarize_runs.py` and
-`vanilla/apply_split_v2.py`. Three of those selected published hyperparameters, so their
-bodies are left exactly as they ran rather than restructured; run them with `python -m`.
+`pip install .` therefore works, and `docs/INSTALL.md` covers the dependency extras.
+`reproduce/check_imports.py` asserts the tree stays importable and runs in CI. It reads the
+source with `ast` and never executes it, so it needs only the standard library: 169 modules
+parse, 21 packages, every relative import resolves to a file that exists, and every absolute
+import is either the standard library, a dependency declared in `pyproject.toml`, or one of
+three documented exceptions. Anything else fails the check, which is what stops a bare name
+or a stale pre release name from coming back.
+
+Importing is not running. 35 modules import on the standard library alone; the rest need
+PyTorch, Boltz-2, Lightning, hydra, RDKit, Biopython, pandas, SciPy, gemmi, parasail or
+`datasets`, and the four arms need a GPU and the fine-tuned weights as well. Four more
+imports come from PPISeq and GEMS, which are not on PyPI. The seven `envs/` pip freezes
+record the exact environments used. Five tools in `arms/` are top level scripts with no
+`__main__` guard, so they parse but do their work on import: `plm/tools/` `pick_lr.py`,
+`pick_lr_stable.py`, `pick_stage2.py`, `summarize_runs.py` and `vanilla/apply_split_v2.py`.
+Three of those selected published hyperparameters, so their bodies are left exactly as they
+ran rather than restructured; run them with `python -m`.
 
 `src/bindfuse/arms/` is otherwise published at the paths the four arms occupied on the
 machines that ran them, absolute run paths intact, so the published tree matches what ran.

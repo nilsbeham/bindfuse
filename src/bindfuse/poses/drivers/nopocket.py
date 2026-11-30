@@ -62,8 +62,8 @@ from pathlib import Path
 # smiles_gen : turn that detection result into a validated cyclic SMILES via
 #     RDKit molecule assembly (_tokens_from_cif, _ring_bonds_from_det,
 #     smiles_from_detect).
-import detect_cyclization as dc
-import smiles_gen as sg
+from ...smiles import cyclization as dc
+from ...smiles import generate as sg
 
 # ── Reuse the Boltz-2 plumbing from Boltz2_predictor.py, do not duplicate ────
 # find_boltz_bin     : locate the boltz binary (local venv → PATH → error)
@@ -74,7 +74,7 @@ import smiles_gen as sg
 # run_boltz          : subprocess wrapper for "boltz predict --override"
 # collect_cif_files  : copy boltz output CIFs to a destination directory
 # already_predicted  : True if CIFs already exist (used for --resume)
-from Boltz2_predictor import (
+from ..predictor import (
     find_boltz_bin,
     fetch_fasta,
     get_receptor_sequence,

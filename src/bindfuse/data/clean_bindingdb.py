@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, "/home/nilsbeham/boltz2_project")
-import peptide_ncaa_flag as NC  # noqa: E402
+from . import ncaa_flag as NC  # noqa: E402
 
 BDB = "/home/nilsbeham/Desktop/Training Data/bindingdb_peptide_affinity.csv"
 CH = "/home/nilsbeham/Desktop/Training Data/chembl_peptide_affinity_corrected.csv"

@@ -19,22 +19,22 @@ SNAP = ROOT / "provenance" / "ppikb-pose-c-2026-08-04"
 # module -> (snapshot sha256, src/ relative path, src/ sha256 if it differs, else None)
 # The src/ hashes are the ones printed in provenance/README.md.
 EXPECTED = {
-    "Boltz2_predictor.py":             ("9ec807e5", "poses/predictor.py",               "47f2b6c9"),
-    "affinity_experimental_driver.py": ("d6e2bd31", "poses/drivers/experimental.py",    "19e154b4"),
-    "peptide_completion.py":           ("b8919c6a", "poses/completion.py",              "b87aacd8"),
-    "ppikb_boltzina_pipeline.py":      ("40898e57", "poses/drivers/ppikb_boltzina.py",  "3cc2d8b4"),
-    "smiles_gen.py":                   ("8366f2f2", "smiles/generate.py",               "a3eda0aa"),
+    "Boltz2_predictor.py":             ("9ec807e5", "poses/predictor.py",               "662b06cd"),
+    "affinity_experimental_driver.py": ("d6e2bd31", "poses/drivers/experimental.py",    "dc4b6587"),
+    "peptide_completion.py":           ("b8919c6a", "poses/completion.py",              "9b6b99a5"),
+    "ppikb_boltzina_pipeline.py":      ("40898e57", "poses/drivers/ppikb_boltzina.py",  "067b1f6a"),
+    "smiles_gen.py":                   ("8366f2f2", "smiles/generate.py",               "72f4cf84"),
     "pose_inputs.py":                  ("d4bd7df2", "poses/pose_inputs.py",             "b7ca2231"),
     # diverges deliberately: the machine-specific ~/Desktop default and the
     # import-time os.makedirs were removed for release. See provenance/README.md.
     "calculate_rmsd.py":               ("3a483648", "poses/rmsd.py",                    "5c1aca44"),
-    "detect_cyclization.py":           ("cc57945c", "smiles/cyclization.py",            None),
+    "detect_cyclization.py":           ("cc57945c", "smiles/cyclization.py",            "0d1ca9b4"),
     "extend_p2smi.py":                 ("84ed3399", "smiles/extend_p2smi.py",           None),
     # these two import each other; the bare-name imports were made relative so the
     # package imports. One line each, nothing else. See provenance/README.md.
     "msa_align.py":                    ("0a2954d2", "core/msa_align.py",                "f6a6e48f"),
     "msa_cache.py":                    ("aba08786", "core/msa_cache.py",                "2e6f009c"),
-    "peptide_caps.py":                 ("ae8001fa", "smiles/caps.py",                   None),
+    "peptide_caps.py":                 ("ae8001fa", "smiles/caps.py",                   "1475d1da"),
     "peptide_chain_select.py":         ("3985ed7d", "core/chains.py",                   None),
 }
 
@@ -74,7 +74,7 @@ def main() -> int:
         for f in failures:
             print("  " + f)
         return 1
-    print("\nOK: snapshot intact; 9 modules differ from src/, 4 identical, as documented.")
+    print("\nOK: snapshot intact; 11 modules differ from src/, 2 identical, as documented.")
     return 0
 
 

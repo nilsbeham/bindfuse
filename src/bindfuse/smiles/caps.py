@@ -38,7 +38,7 @@ from __future__ import annotations
 from rdkit import Chem
 from rdkit.Geometry import Point3D
 
-import peptide_chain_select as pcs
+from ..core import chains as pcs
 
 #: Heavy atoms each cap contributes, by PDB atom name.
 ACE_ATOMS = ("C", "O", "CH3")

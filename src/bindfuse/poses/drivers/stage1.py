@@ -65,8 +65,8 @@ from rdkit.Geometry import Point3D
 PROJ = Path("/home/nilsbeham/boltz2_project")
 sys.path.insert(0, str(PROJ))
 
-import smiles_gen                                        # noqa: E402  (triggers extend_p2smi NCAA injection)
-from smiles_gen import (                                 # noqa: E402
+from ...smiles import generate as smiles_gen  # noqa: E402  (triggers extend_p2smi NCAA injection)
+from ...smiles.generate import (                                 # noqa: E402
     build_atom_map,
     _apply_ring_bonds,
     get_residue_name,
@@ -75,13 +75,13 @@ from smiles_gen import (                                 # noqa: E402
 # `smiles_gen.sg` is p2smi.utilities.smilesgen with NCAAs injected at import; its
 # `aminodata` is exactly what build_cyclic_smiles reads.
 _aminodata = smiles_gen.sg.aminodata
-import detect_cyclization as dc                          # noqa: E402
-import peptide_caps                                      # noqa: E402  (terminal ACE/NH2 belong to the measured molecule)
-import peptide_chain_select as _pcs_caps                 # noqa: E402  (is_cap_residue for the residue register)
+from ...smiles import cyclization as dc  # noqa: E402
+from ...smiles import caps as peptide_caps  # noqa: E402  (terminal ACE/NH2 belong to the measured molecule)
+from ...core import chains as _pcs_caps  # noqa: E402  (is_cap_residue for the residue register)
 from ...core import msa_align                                         # noqa: E402  (the one MSA policy)
 from .. import pose_inputs                                       # noqa: E402  (self-contained manifest; no Pose A dependency)
-from calculate_rmsd import get_ca_residues               # noqa: E402
-from Boltz2_predictor import boltz_to_delta_g            # = -(6 - y) * 1.364   # noqa: E402
+from ..rmsd import get_ca_residues               # noqa: E402
+from ..predictor import boltz_to_delta_g            # = -(6 - y) * 1.364   # noqa: E402
 
 # Token filter, imported unconditionally, NOT behind a try/except. There used to be
 # an inline `token not in {ACE, NH2}` fallback here, which is a name-only predicate:
@@ -90,7 +90,7 @@ from Boltz2_predictor import boltz_to_delta_g            # = -(6 - y) * 1.364   
 # silent substitution of the exact function whose silent-omission bug this driver
 # exists downstream of. smiles_gen is already a hard import above, so the fallback
 # could never fire anyway: pure risk.
-from smiles_gen import _token_has_backbone               # noqa: E402
+from ...smiles.generate import _token_has_backbone               # noqa: E402
 
 from Bio.PDB import MMCIFParser                          # noqa: E402
 
@@ -244,7 +244,7 @@ def identify_chains(cif_path: Path, pep_len: int,
     ca = {c.id: len(get_ca_residues(c)) for c in chains}
 
     if reported_seq:
-        import peptide_chain_select as pcs
+        from ...core import chains as pcs
         sel = pcs.select_peptide_chain(pcs.sequences_from_biopython_model(model),
                                        reported_seq, pep_len or None)
         if not sel.chain_id:
@@ -1059,7 +1059,7 @@ def score_entry(pdb: str, mods: dict, smis: dict, model=None,
         # group's entry in _adjust_atom_map (2026-08-05) makes the covered set newly
         # variable, so a run where this collapses toward 0 has to be visible in the
         # artifact rather than inferable only from a log nobody kept.
-        import peptide_completion as _pcomp
+        from .. import completion as _pcomp
         res["backbone_atoms_checked"] = _pcomp.assert_injection_matches_deposited(
             # Cap-filtered for the same reason as the experimental driver: `tokens`
             # is cap-free, so a cap residue in the pose CIF would shift the register.

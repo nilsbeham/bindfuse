@@ -79,7 +79,7 @@ import p2smi.utilities.smilesgen as sg
 from p2smi.fasta2smi import generate_smiles_strings
 
 # Reuse helpers from process_cyclic_peptides.
-from cyclic_peptide_canonical_boltz import (
+from ...smiles.canonical_cyclic import (
     fetch_fasta,
     _parse_fasta,
     _extract_auth_chain_ids,
@@ -87,7 +87,7 @@ from cyclic_peptide_canonical_boltz import (
 )
 
 # Redirect the log file so we don't pollute the Boltz2 process log.
-import cyclic_peptide_canonical_boltz as _pcp
+from ...smiles import canonical_cyclic as _pcp
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
@@ -370,7 +370,7 @@ def append_affinity_smiles_result(row: dict) -> None:
     # INVALID_SMILES / ERROR) so a future exit path cannot forget it and write a
     # row that the drivers would then read as pre-versioning. See
     # smiles_gen.MOLECULE_BUILDER_VERSION for what the stamp is for.
-    import smiles_gen as _sg_v          # local: matches the lazy import in run_affinity_pipeline
+    from ...smiles import generate as _sg_v  # local: matches the lazy import in run_affinity_pipeline
     row = {**row, "builder_version": _sg_v.MOLECULE_BUILDER_VERSION}
     write_header = not AFFINITY_SMILES_CSV.exists()
     if not write_header:
@@ -1004,7 +1004,7 @@ def process_modifications_entry(entry: dict) -> dict:
     reported_seq = str(entry.get("Peptide_Sequence", "") or "").strip()
     peptide_chain = None
     if reported_seq:
-        import peptide_chain_select as _pcs
+        from ...core import chains as _pcs
         _sel = _pcs.select_peptide_chain(
             {c: info["seq"] for c, info in chains.items()}, reported_seq, length or None)
         base["chain_match_status"] = _sel.match_status
@@ -1262,10 +1262,10 @@ def build_boltz_constraints(det: dict) -> tuple[str, str]:
 # ── Affinity-mode main pipeline ───────────────────────────────────────────────
 
 def run_affinity_pipeline(args: argparse.Namespace, debug: bool = False) -> None:
-    import detect_cyclization as dc
-    import smiles_gen as _sg
-    import peptide_completion as _pcomp_mod
-    import peptide_caps as _pcaps
+    from ...smiles import cyclization as dc
+    from ...smiles import generate as _sg
+    from .. import completion as _pcomp_mod
+    from ...smiles import caps as _pcaps
 
     # Read CPSet_dataset.csv; keep rows with non-empty, non-zero binding affinity
     all_rows: list[dict] = []
@@ -1707,7 +1707,7 @@ def peptide_register_ok(pdb_id: str, det: dict, folded_len: int):
     the caller treats as "do not block"; an unavailable check must not silently
     become an exclusion.
     """
-    import detect_cyclization as _dc
+    from ...smiles import cyclization as _dc
     chain_id = str(det.get("peptide_chain", "") or "").strip()
     if not chain_id or not folded_len:
         return None
@@ -1785,7 +1785,7 @@ def build_ppikb_stage1_row(entry: dict) -> dict:
       receptor the affinity was measured against), so no RCSB fetch or crystal
       contact-resolution is needed for the single-receptor PPIKB layout.
     """
-    import detect_cyclization as dc
+    from ...smiles import cyclization as dc
 
     pdb_id        = str(entry.get("PDB_ID", "") or "").strip().upper()
     linear_cyclic = str(entry.get("Linear/Cyclic", "") or "").strip()
@@ -1856,7 +1856,7 @@ def build_ppikb_stage1_row(entry: dict) -> dict:
         # needs the bond type: a head-to-tail ring may legitimately start at a
         # different residue than the reference.
     else:
-        import peptide_completion as _pcomp
+        from .. import completion as _pcomp
         canonical_seq, _mods, _note = _pcomp.complete_folded_sequence(
             canonical_seq, pep_seq_xlsx, json.loads(modifications_json or "[]"))
         if _note:
@@ -1963,8 +1963,8 @@ def build_ppikb_stage1_row(entry: dict) -> dict:
         # substitution, or an internal gap paired with a tag) is invisible to a
         # length test and still a different molecule. HT rings are compared
         # across rotations, because a macrocycle has no canonical start residue.
-        import peptide_chain_select as _pcs2
-        import peptide_completion as _pcomp2
+        from ...core import chains as _pcs2
+        from .. import completion as _pcomp2
         _rep = _pcs2.normalise_sequence(pep_seq_xlsx)
         _der = _pcs2.normalise_sequence(canonical_seq)
         _gap = _pcomp2.reported_coverage_gap(

@@ -363,7 +363,7 @@ def identify_peptide_chain(chains: dict[str, dict], hint_length: int,
     last resort, not a default.
     """
     if reported_seq:
-        import peptide_chain_select as pcs
+        from ..core import chains as pcs
         sel = pcs.select_peptide_chain({cid: info["seq"] for cid, info in chains.items()},
                                        reported_seq, hint_length or None)
         if sel.chain_id:

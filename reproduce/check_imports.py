@@ -1,19 +1,22 @@
 """Check that src/bindfuse/ is a well formed package and every import resolves.
 
 The modules were written as flat scripts that imported each other by bare name.
-Grouping them into packages made every one of those imports a latent failure, so
-this script asserts the repair holds:
+Grouping them into packages made every one of those imports a latent failure, and
+renaming them for release made a second class: imports naming a module that is
+still here under a different name. This script asserts both repairs hold:
 
   1. every module parses,
   2. every directory holding a module is a package (it has __init__.py),
   3. every relative import names a module or package that exists in the tree,
-  4. no import of a non relative name collides with a module name in the tree,
-     which is the old failure mode returning.
+  4. every absolute import is the standard library, a dependency declared in
+     pyproject.toml, an upstream project installed from source, or one of the
+     three documented imports that leave the package. Anything else fails,
+     which is what catches a bare name or a stale pre release name.
 
 The check is static: it reads the source with ast and never executes it, so it
 needs only the standard library and runs on a laptop. It therefore says nothing
-about third party dependencies. Most modules need PyTorch, Boltz-2, hydra or
-RDKit to actually run, and that is stated in README.md.
+about whether a dependency is installed. Most modules need PyTorch, Boltz-2,
+hydra or RDKit to actually run, and docs/INSTALL.md covers that.
 
     python reproduce/check_imports.py
 
@@ -28,6 +31,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 PKG = SRC / "bindfuse"
+
+# import name -> distribution name, which must appear in pyproject.toml.
+DEPENDENCIES = {
+    "Bio": "biopython",
+    "boltz": "boltz",
+    "boltzina": "boltzina",
+    "chembl_webresource_client": "chembl-webresource-client",
+    "datasets": "datasets",
+    "gemmi": "gemmi",
+    "hydra": "hydra-core",
+    "numpy": "numpy",
+    "omegaconf": "omegaconf",
+    "openpyxl": "openpyxl",
+    "p2smi": "p2smi",
+    "pandas": "pandas",
+    "parasail": "parasail",
+    "pytorch_lightning": "pytorch-lightning",
+    "rdkit": "rdkit",
+    "requests": "requests",
+    "scipy": "scipy",
+    "sklearn": "scikit-learn",
+    "torch": "torch",
+    "torch_geometric": "torch-geometric",
+    "wandb": "wandb",
+    "yaml": "pyyaml",
+}
+
+# Not on PyPI: installed from their own repositories. See docs/INSTALL.md.
+UPSTREAM = {
+    "ppiseq": "PPISeq",
+    "gems_compat": "GEMS",
+    "model": "GEMS",
+    "Dataset": "GEMS",
+}
 
 # Three imports deliberately name a module that is not inside this package.
 #
@@ -47,8 +84,7 @@ def modules() -> list[Path]:
 
 def dotted(p: Path) -> str:
     """Package path of a module file, e.g. bindfuse.poses.rmsd."""
-    rel = p.relative_to(SRC).with_suffix("")
-    parts = list(rel.parts)
+    parts = list(p.relative_to(SRC).with_suffix("").parts)
     if parts[-1] == "__init__":
         parts.pop()
     return ".".join(parts)
@@ -63,8 +99,9 @@ def resolve(target: str) -> bool:
 def main() -> int:
     failures: list[str] = []
     mods = modules()
-    names = {p.stem for p in mods if p.stem != "__init__"}
     n_rel = 0
+    n_abs = 0
+    seen: set[str] = set()
 
     # 2. every directory holding a module is a package
     for d in sorted({p.parent for p in mods}):
@@ -80,7 +117,7 @@ def main() -> int:
             failures.append(f"{rel}: syntax error line {exc.lineno}: {exc.msg}")
             continue
 
-        here = dotted(p).rsplit(".", 1)[0] if p.stem != "__init__" else dotted(p)
+        here = dotted(p) if p.stem == "__init__" else dotted(p).rsplit(".", 1)[0]
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.level:
                 # 3. relative import resolves
@@ -93,43 +130,50 @@ def main() -> int:
                 base = f"{anchor}.{node.module}" if node.module else anchor
                 if not resolve(base):
                     failures.append(f"{rel}:{node.lineno}: no module {base}")
-                    continue
-                # a from import may name submodules rather than attributes
-                for alias in node.names:
-                    cand = f"{base}.{alias.name}"
-                    if (SRC.joinpath(*cand.split("."))).is_dir() and not resolve(cand):
-                        failures.append(f"{rel}:{node.lineno}: {cand} is a directory, not a package")
-            else:
-                # 4. no absolute import shadows a module in the tree
-                if isinstance(node, ast.Import):
-                    targets = [a.name for a in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    targets = [node.module]
-                else:
-                    continue
-                for t in targets:
-                    top = t.split(".")[0]
-                    if top == "bindfuse":
-                        if not resolve(t):
-                            failures.append(f"{rel}:{node.lineno}: no module {t}")
-                    elif (rel, top) in OUTSIDE:
-                        if not (ROOT / OUTSIDE[(rel, top)]).is_file():
-                            failures.append(
-                                f"{rel}:{node.lineno}: imports {top!r} from "
-                                f"{OUTSIDE[(rel, top)]}, which is missing")
-                    elif top in names and (rel, top) not in NOT_SHIPPED:
-                        failures.append(
-                            f"{rel}:{node.lineno}: imports {top!r} by bare name, but "
-                            f"{top}.py is a module in this package")
+                continue
 
-    print(f"{len(mods)} modules parsed, {n_rel} relative imports resolved, "
-          f"{len({p.parent for p in mods})} packages")
+            # 4. absolute imports
+            if isinstance(node, ast.Import):
+                targets = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                targets = [node.module]
+            else:
+                continue
+            for t in targets:
+                n_abs += 1
+                top = t.split(".")[0]
+                seen.add(top)
+                if top == "bindfuse":
+                    if not resolve(t):
+                        failures.append(f"{rel}:{node.lineno}: no module {t}")
+                elif (rel, top) in OUTSIDE:
+                    if not (ROOT / OUTSIDE[(rel, top)]).is_file():
+                        failures.append(f"{rel}:{node.lineno}: imports {top!r} from "
+                                        f"{OUTSIDE[(rel, top)]}, which is missing")
+                elif (rel, top) in NOT_SHIPPED or top in UPSTREAM or top in DEPENDENCIES:
+                    continue
+                elif top not in sys.stdlib_module_names:
+                    failures.append(
+                        f"{rel}:{node.lineno}: imports {top!r}, which is neither the standard "
+                        f"library, a module in this package, nor a declared dependency")
+
+    # the dependency table and pyproject.toml must agree, in both directions
+    manifest = (ROOT / "pyproject.toml").read_text()
+    for imp, dist in sorted(DEPENDENCIES.items()):
+        if dist not in manifest:
+            failures.append(f"pyproject.toml does not declare {dist!r}, imported as {imp!r}")
+        if imp not in seen:
+            failures.append(f"{imp!r} is listed as a dependency but imported nowhere in src/")
+
+    print(f"{len(mods)} modules parsed, {len({p.parent for p in mods})} packages, "
+          f"{n_rel} relative and {n_abs} absolute imports checked, "
+          f"{len(DEPENDENCIES)} declared dependencies")
     if failures:
         print("\nFAIL")
         for f in failures:
             print("  " + f)
         return 1
-    print("\nOK: every module parses and every intra-package import resolves.")
+    print("\nOK: every module parses and every import resolves.")
     return 0
 
 

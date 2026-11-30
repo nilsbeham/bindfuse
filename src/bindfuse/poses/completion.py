@@ -41,7 +41,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 from rdkit.Geometry import Point3D
 
-import peptide_chain_select as pcs
+from ..core import chains as pcs
 
 # ── policy constants ─────────────────────────────────────────────────────────
 #: More missing residues than this and completion would be guesswork, not repair.

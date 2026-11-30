@@ -11,17 +11,68 @@ requires-python = ">=3.10"
 license = { file = "LICENSE" }
 authors = [{ name = "Nils Beham" }]
 keywords = ["cyclic peptides", "binding affinity", "Boltz-2", "structure prediction"]
+
+# Deliberately empty. reproduce/ asserts every published number using the standard
+# library alone, so `pip install bindfuse` is enough to verify the thesis.
 dependencies = []
 
+# Every version floor below is the version that actually ran, read out of the
+# matching envs/*.freeze.txt. Those files hold the exact pins; these are the
+# minima. docs/INSTALL.md lists the four dependencies that are not on PyPI.
 [project.optional-dependencies]
-# reproduce/ needs nothing beyond the standard library, on purpose.
-pipeline = ["rdkit>=2024.3", "numpy>=1.26", "pandas>=2.0", "requests>=2.31", "biopython>=1.83"]
+smiles = [
+    "rdkit>=2026.3",
+    "p2smi>=1.1.1",
+    "pyyaml>=6.0",
+    "requests>=2.32",
+]
+data = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "rdkit>=2026.3",
+    "requests>=2.32",
+    # No freeze records this one: chembl_pull.py predates the frozen environments.
+    # chembl_pull_expanded.py and chembl_pull_corrected.py use the REST API directly
+    # and do not need it.
+    "chembl-webresource-client",
+]
+poses = [
+    "bindfuse[smiles]",
+    "numpy>=1.26",
+    "biopython>=1.84",
+    "gemmi>=0.6.5",
+    "openpyxl>=3.1",
+    # Pinned, not floored: patches/ applies to this exact release.
+    "boltz==2.2.1",
+    "boltzina==1.0.1",
+]
+arms = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "scikit-learn>=1.6",
+    "torch>=2.7",
+    "torch-geometric>=2.8",
+    "pytorch-lightning>=2.5",
+    "hydra-core>=1.3",
+    "omegaconf>=2.3",
+    "datasets>=3.3",
+    "parasail>=1.3.4",
+    "biopython>=1.84",
+    "rdkit>=2026.3",
+    "pyyaml>=6.0",
+    "wandb>=0.18",
+]
+all = ["bindfuse[smiles,data,poses,arms]"]
 
 [project.urls]
 Repository = "https://github.com/nilsbeham/bindfuse"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.yml", "*.md"]
 
 [tool.ruff]
 line-length = 100

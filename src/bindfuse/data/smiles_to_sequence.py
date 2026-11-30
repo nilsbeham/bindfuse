@@ -29,7 +29,7 @@ from rdkit import Chem, RDLogger
 
 RDLogger.DisableLog("rdApp.*")
 sys.path.insert(0, "/home/nilsbeham/boltz2_project")
-from peptide_ncaa_flag import _sidechain_smiles, STANDARD_AA_SMILES  # noqa: E402
+from .ncaa_flag import _sidechain_smiles, STANDARD_AA_SMILES  # noqa: E402
 
 BACKBONE = Chem.MolFromSmarts("[NX3][CX4][CX3](=[OX1])")
 NCAA_CACHE = "/home/nilsbeham/boltz2_project/ncaa_cache.json"

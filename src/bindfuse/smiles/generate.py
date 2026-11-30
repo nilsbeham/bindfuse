@@ -1186,7 +1186,7 @@ def build_cyclic_smiles(residues: list, ring_bonds: list, caps=None) -> str:
     # and C rebuild the same capped graph for their Stage-2 SMILES gate, so all
     # three pose sources describe one molecule.
     if caps and any(caps):
-        import peptide_caps
+        from . import caps as peptide_caps
         mol, _, atom_map = peptide_caps.cap_assembled_mol(
             mol, atom_map, n_res, ring_bonds, caps[0], caps[1])
     return Chem.MolToSmiles(mol, isomericSmiles=True)
@@ -1469,7 +1469,7 @@ def _verify_detected_bonds_geometry(det: dict, pdb_id: str, chain_id: str):
     via verify_connectivity().
     """
     try:
-        import detect_cyclization as dc
+        from . import cyclization as dc
         cif = dc.fetch_cif(pdb_id)
         atoms = dc.parse_atom_site(cif, chain_id)
         coord: dict = {}
@@ -1562,7 +1562,7 @@ def smiles_from_detect(det: dict, tokens: list,
 
 def _tokens_from_cif(pdb_id: str, chain_id: str) -> list:
     """Extract ordered CCD codes from CIF atom_site for the given chain."""
-    import detect_cyclization as dc
+    from . import cyclization as dc
     cif = dc.fetch_cif(pdb_id)
     atoms = dc.parse_atom_site(cif, chain_id)
     seq_ids = sorted(set(a.seq_id for a in atoms))
@@ -1965,7 +1965,7 @@ def _print_validation(label: str, smiles: str, tokens: list,
 
 
 if __name__ == '__main__':
-    import detect_cyclization as dc
+    from . import cyclization as dc
 
     # ── Test 1: HT, cyclo-RLFGDLINR (all standard AAs) ──────────────────────
     print("Test 1: HT (cyclo-RLFGDLINR):")
