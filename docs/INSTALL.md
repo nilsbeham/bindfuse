@@ -47,6 +47,16 @@ pip install '.[arms]'     # the four fine-tuning arms
 pip install '.[all]'      # everything on PyPI
 ```
 
+A fifth extra stands apart from the pipeline:
+
+```bash
+pip install '.[figures]'  # matplotlib, for tools/figures.py and analysis/confidence/plots.py
+```
+
+`tools/figures.py` redraws the README plots into `docs/figures/`. The PNGs are committed, so
+nothing in `reproduce/` imports it and CI never runs it; `'.[all]'` deliberately leaves it
+out, to keep the promise that the check suite needs no installed package.
+
 Every version floor in `pyproject.toml` is the version that actually ran. The exact pins are
 in `envs/`, seven `pip freeze` files, one per environment used:
 
