@@ -68,6 +68,7 @@ def main() -> int:
         "Table 4.4": run("table_4_4.py"),
         "Table 4.5 / headline": run("table_4_5.py"),
         "Table 4.5 / untuned column": run("table_4_5_untuned.py"),
+        "Table 4.5 / interface-controlled row": run("table_4_5_interface.py"),
         "Table 4.1": run("table_4_1.py"),
         "Table A.2": run("table_a2.py"),
         "Table A.10": run("table_a10.py"),
