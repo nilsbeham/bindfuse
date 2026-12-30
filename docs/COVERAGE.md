@@ -79,9 +79,9 @@ Two things follow from that, and both matter when reading the result.
 never recorded, so this is a reconstruction and the check asserts a tolerance of 0.025 rather
 than equality. At 5 A it lands within 0.011 of both published values, and at 4 A within
 0.011; at 8 A the untuned row drifts to +0.176 and fails, which is expected, since an 8 A
-shell describes a neighbourhood rather than a contact surface. The conclusion the row carries
-— that the fine-tuned fusion keeps a clear positive correlation once size is removed and the
-untuned fusion mostly does not — holds at every cutoff tried.
+shell describes a neighbourhood rather than a contact surface. The conclusion the row carries,
+that the fine-tuned fusion keeps a clear positive correlation once size is removed while the
+untuned fusion mostly does not, holds at every cutoff tried.
 
 **The structures it derives from are released.** The main data release holds the 3,314
 *training* Pose B structures; the 675 *evaluation* structures this column is computed on are

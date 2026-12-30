@@ -6,9 +6,9 @@
 | `fusion.py` | §3.11 | the de-biased mean, reimplemented for `reproduce/` |
 | `core/` | §3.3 | shared foundation: chain selection, MSA alignment and cache |
 | `smiles/` | §3.2 | SMILES generation, cyclization from atom positions, NCAAs, caps |
-| `poses/` | §3.3–3.5 | Pose A/B/C prediction, Boltzina drivers, RMSD metrics |
+| `poses/` | §3.3 to 3.5 | Pose A/B/C prediction, Boltzina drivers, RMSD metrics |
 | `data/` | §3.1, §3.6, A.1.1 | ChEMBL/BindingDB pulls, cleaning, verification |
-| `arms/` | §3.7–3.10 | the four fine-tuning arms as they ran; see `arms/README.md` |
+| `arms/` | §3.7 to 3.10 | the four fine-tuning arms as they ran; see `arms/README.md` |
 
 The four arms, in the order the thesis numbers them:
 
