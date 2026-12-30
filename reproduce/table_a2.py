@@ -34,7 +34,7 @@ def paired(rows: list[dict], col: str) -> tuple[list[float], list[float]]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", type=Path,
-                    default=Path("data/predictions/ppikb_posec_2026-08-04.csv"))
+                    default=Path("data/predictions/poses/ppikb_posec_2026-08-04.csv"))
     args = ap.parse_args()
 
     rows = [r for r in csv.DictReader(open(args.csv, encoding="utf-8")) if r["status"] == "OK"]

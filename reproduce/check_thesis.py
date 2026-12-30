@@ -39,7 +39,7 @@ def check_counts() -> bool:
          "Table 4.2 row 2 - after identity audit"),
         ("data/confidence/pocket_check_v2.csv", 1119,
          "Table 4.2 - placement check over the reduced set"),
-        ("data/predictions/ppikb_posec_2026-08-04.csv", 1692,
+        ("data/predictions/poses/ppikb_posec_2026-08-04.csv", 1692,
          "sec 3.5 - PPIKB branch Pose C run, all rows"),
     ]
     ok = True

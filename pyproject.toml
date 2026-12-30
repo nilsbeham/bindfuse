@@ -63,6 +63,12 @@ arms = [
     "pyyaml>=6.0",
     "wandb>=0.18",
 ]
+# Plotting, and nothing else: tools/figures.py, which redraws docs/figures/*.png for the
+# README, and analysis/confidence/plots.py. Nothing in reproduce/ imports either and CI
+# never runs them, so the check suite stays dependency free; the PNGs are committed.
+figures = [
+    "matplotlib>=3.8",
+]
 all = ["bindfuse[smiles,data,poses,arms]"]
 
 [project.urls]

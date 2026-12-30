@@ -16,7 +16,7 @@ The PPIKB Pose C run that produces **Figure 4.2, Figure 4.3 and Table A.2**.
 - `README.md`: the bundle's own provenance note, written at the time
 - 13 `.py` modules: the complete AST-computed import closure of the run
 
-The published predictions are `data/predictions/ppikb_posec_2026-08-04.csv`
+The published predictions are `data/predictions/poses/ppikb_posec_2026-08-04.csv`
 (sha256 `58b84cf4…`, 1,692 rows, 577 with `status == OK`); the full hash is in
 `MANIFEST.tsv`, which `reproduce/check_manifest.py` verifies.
 `reproduce/table_a2.py` asserts all 22 of Table A.2's values from it.
