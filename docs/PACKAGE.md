@@ -1,5 +1,28 @@
 # What `src/bindfuse/` is, and what it needs to run
 
+| module | thesis sections | what it holds |
+|---|---|---|
+| `stats.py` | — | the correlation helpers `reproduce/` imports, standard library only |
+| `fusion.py` | §3.11 | the de-biased mean, reimplemented for `reproduce/` |
+| `core/` | §3.3 | shared foundation: chain selection, MSA alignment and cache |
+| `smiles/` | §3.2 | SMILES generation, cyclization from atom positions, NCAAs, caps |
+| `poses/` | §3.3–3.5 | Pose A/B/C prediction, Boltzina drivers, RMSD metrics |
+| `data/` | §3.1, §3.6, A.1.1 | ChEMBL/BindingDB pulls, cleaning, verification |
+| `arms/` | §3.7–3.10 | the four fine-tuning arms as they ran — see `arms/README.md` |
+
+The four arms, in the order the thesis numbers them:
+
+| arm | model | machine |
+|---|---|---|
+| `arms/vanilla/` | Boltz-2 affinity head, SMILES tokenisation | trex |
+| `arms/residue/` | the same head, residue tokenisation, shrink-perturb | bronto |
+| `arms/plm/` | Ankh2-Ext1-HP with LoRA, and ConvBERT-PAD | bronto |
+| `arms/gems/` | the GEMS graph neural network | trex |
+
+Most of these modules need GPU-side dependencies; see below.
+
+## How the tree got here
+
 `src/bindfuse/` holds the pipeline **as it was run**. The modules were written as flat
 scripts that imported each other by bare name; grouping them into packages made every one
 of those imports a latent failure, so the 35 cross-module imports were rewritten as

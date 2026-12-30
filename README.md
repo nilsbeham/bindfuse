@@ -91,22 +91,12 @@ Units throughout: 1 pAff = 1.3642 kcal/mol, and the Boltz scale is 6 − pAff.
 | 2 | 1 GPU | hours | per-arm predictions, from released weights + cached trunk representations |
 | 3 | 1 GPU | weeks | pose regeneration and retraining from scratch |
 
-**Tier 2 has been run for all four arms** — [docs/RESCORE.md](docs/RESCORE.md) has the
-results. The residue arm reproduces **bit-exactly** (all 683 predictions identical as
-strings at 17 digits, on *both* released checkpoints), the PLM arm matches every stored
-digit, and GEMS matches to 2.9e-06 with the residual attributed to float32 reduction order.
-The vanilla arm does not reproduce bit-wise: two fresh passes of the same checkpoint
-disagree with each other by 4.14e-02, as much as either disagrees with the released file,
-so the arm's scoring is nondeterministic. Every published statistic survives to its printed
-precision, and re-running the whole §4.8 fusion on freshly scored predictions gives
-r = +0.573175 against a published +0.573.
-
-Two traps that exercise turned up, both of which would silently break anyone re-scoring
-from a published checkpoint: the released predictions used **EMA weights** (the raw
-`state_dict` path misses by 0.586 and reproduces none of the 683 rows), and the
-**neighbouring epoch loads without complaint and scores a plausible +0.404** against the
-correct file's +0.431. `src/bindfuse/arms/README.md` names every selected checkpoint with
-its sha256.
+**Tier 2 has been run for all four arms.** The residue arm reproduces **bit-exactly**, the
+PLM arm matches every stored digit, GEMS matches to 2.9e-06, and the vanilla arm's scoring
+turns out to be nondeterministic — every published statistic survives to its printed
+precision, but that one CSV cannot be reproduced row for row, here or anywhere else.
+[**docs/RESCORE.md**](docs/RESCORE.md) has the numbers, and the two traps that would
+silently break anyone re-scoring from a published checkpoint.
 
 ## Downloads
 
@@ -136,11 +126,8 @@ access at all.**
 | `tools/` | `build_dataset_table.py`, `update_manifest.py`, `interface_counts.py`, `figures.py` |
 | `docs/` | everything below |
 
-Inside `src/bindfuse/`: `stats.py` and `fusion.py` are the standard-library numerics
-`reproduce/` imports; `core/` is chain selection and MSA handling (§3.3), `smiles/` is
-SMILES generation and cyclization (§3.2), `poses/` is Pose A/B/C prediction and RMSD
-(§3.3–3.5), `data/` is the corpus build (§3.1, §3.6), and `arms/` is the four fine-tuning
-arms exactly as they ran (§3.7–3.10) — see `src/bindfuse/arms/README.md`.
+[docs/PACKAGE.md](docs/PACKAGE.md) breaks `src/bindfuse/` down section by section and says
+which parts need a GPU.
 
 ### docs/
 
