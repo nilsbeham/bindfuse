@@ -32,11 +32,12 @@ def spearman(x: list[float], y: list[float]) -> float:
     return pearson(average_ranks(x), average_ranks(y))
 
 
-def residuals(y: list[float], controls: list[list[float]]) -> list[float]:
-    """OLS residuals of y on an intercept plus `controls`, by Gaussian elimination.
+def ols_beta(y: list[float], controls: list[list[float]]) -> list[float]:
+    """OLS coefficients for y on an intercept plus `controls`, by Gaussian elimination.
 
-    Used for the "size-controlled" correlations: residualise both the prediction and
-    the label on molecular weight, then correlate what is left.
+    Returns [b0, b1, ..., bK], intercept first, so the fit can be applied to rows the
+    solver never saw. Solved from the normal equations with partial pivoting; a singular
+    design raises ZeroDivisionError rather than returning a minimum-norm answer.
     """
     n = len(y)
     X = [[1.0] + [c[i] for c in controls] for i in range(n)]
@@ -55,7 +56,24 @@ def residuals(y: list[float], controls: list[list[float]]) -> list[float]:
     beta = [0.0] * k
     for i in reversed(range(k)):
         beta[i] = (B[i] - sum(A[i][j] * beta[j] for j in range(i + 1, k))) / A[i][i]
-    return [y[i] - sum(beta[j] * X[i][j] for j in range(k)) for i in range(n)]
+    return beta
+
+
+def ols_apply(beta: list[float], row: list[float]) -> float:
+    """Apply coefficients from `ols_beta` to one row of covariates (no intercept term)."""
+    if len(beta) != len(row) + 1:
+        raise ValueError(f"beta has {len(beta)} entries, row has {len(row)} covariates")
+    return beta[0] + sum(b * v for b, v in zip(beta[1:], row))
+
+
+def residuals(y: list[float], controls: list[list[float]]) -> list[float]:
+    """OLS residuals of y on an intercept plus `controls`.
+
+    Used for the "size-controlled" correlations: residualise both the prediction and
+    the label on molecular weight, then correlate what is left.
+    """
+    beta = ols_beta(y, controls)
+    return [y[i] - ols_apply(beta, [c[i] for c in controls]) for i in range(len(y))]
 
 
 def size_controlled(pred: list[float], target: list[float], mw: list[float]) -> float:
