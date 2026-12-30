@@ -6,6 +6,13 @@ authors:
     given-names: Nils
 repository-code: "https://github.com/nilsbeham/bindfuse"
 license: MIT
+identifiers:
+  - type: doi
+    value: "10.57967/hf/12914"
+    description: "The released dataset on Hugging Face"
+  - type: doi
+    value: "10.57967/hf/12913"
+    description: "The released model weights on Hugging Face"
 references:
   - type: thesis
     title: "Fine-Tuning and Fusion: Towards Accurate Protein-Peptide Binding-Affinity Prediction"

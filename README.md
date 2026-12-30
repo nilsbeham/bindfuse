@@ -175,7 +175,16 @@ p2smi, CPSet, PPIKB, ChEMBL, BindingDB, PPB-Affinity, PDBbind.
 
 ## Citation
 
-See [`CITATION.cff`](CITATION.cff), or cite the thesis directly:
+See [`CITATION.cff`](CITATION.cff). The thesis is the primary reference; the data and the
+weights each carry their own DOI, so they can be cited on their own:
+
+| what | identifier |
+|---|---|
+| code | https://github.com/nilsbeham/bindfuse |
+| data | [10.57967/hf/12914](https://doi.org/10.57967/hf/12914) |
+| model weights | [10.57967/hf/12913](https://doi.org/10.57967/hf/12913) |
+
+To cite the thesis directly:
 
 ```bibtex
 @thesis{beham2026bindfuse,
@@ -189,5 +198,25 @@ See [`CITATION.cff`](CITATION.cff), or cite the thesis directly:
   month       = {9},
   note        = {Chair of Theoretical Biophysics (T38)},
   url         = {https://github.com/nilsbeham/bindfuse}
+}
+```
+
+```bibtex
+@dataset{beham2026bindfusedata,
+  author    = {Beham, Nils},
+  title     = {bindfuse-data},
+  year      = {2026},
+  publisher = {Hugging Face},
+  doi       = {10.57967/hf/12914},
+  url       = {https://huggingface.co/datasets/nilsbeham/bindfuse-data}
+}
+
+@software{beham2026bindfusemodels,
+  author    = {Beham, Nils},
+  title     = {bindfuse: fine-tuned model weights},
+  year      = {2026},
+  publisher = {Hugging Face},
+  doi       = {10.57967/hf/12913},
+  url       = {https://huggingface.co/nilsbeham/bindfuse}
 }
 ```
