@@ -91,9 +91,17 @@ which is a rounding-convention difference rather than a mismatch.
 | `src/bindfuse/` imports: 169 modules parse, 21 packages, 90 relative and 1,201 absolute imports resolve | 169 | `reproduce/check_imports.py` |
 
 `docs/COVERAGE.md` is the other half of this table: which thesis objects are **not**
-asserted, and why each one cannot be. Two appendix tables partial out an interface-residue
-count that exists in no released file; three more need per-fold GEMS predictions that were
-not retained. Both groups are listed there by name.
+asserted, and why each one cannot be. The interface-residue count those appendix tables
+partial out was not retained, so it is reconstructed from the predicted evaluation
+structures and checked against a stated tolerance rather than asserted exactly; three
+further tables need per-fold GEMS predictions that no longer exist. Both groups are listed
+there by name.
+
+`ERRATA.md` records where the submitted thesis and this repository do not line up. Seven
+entries, none of which changes a conclusion. The one worth reading before comparing the two
+Boltz-2 arms is E7: each arm is a single run, and two runs of this setup with identical
+configurations differed by 6.2 points on the validation ranking metric, so the +0.438 and
++0.431 should not be read as ranking the encodings.
 
 ## Reproducibility ladder
 
@@ -141,6 +149,7 @@ analysis/   the §4.4 confidence analysis as it was run
 patches/    the two third-party changes, with idempotent appliers, and the residue
             arm's boltz 2.2.1 patch series
 envs/       seven pip freezes, one per environment used
+ERRATA.md   where the submitted thesis and this repository differ, and why
 docs/       INSTALL.md, COVERAGE.md (what is and is not asserted), counts.md,
             RESCORE.md, table_4_2.md
 thesis/     thesis.pdf, the submitted document every section and table number here
