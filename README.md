@@ -1,6 +1,6 @@
 # bindfuse
 
-**Protein–peptide binding-affinity prediction by fine-tuning and score fusion.**
+**Protein-peptide binding-affinity prediction by fine-tuning and score fusion.**
 
 Bachelor's thesis, Nils Beham, Chair of Theoretical Biophysics (T38), Technische
 Universität München, September 2026.
@@ -15,9 +15,9 @@ Universität München, September 2026.
 
 ---
 
-Four models predict the same thing from different inputs — Boltz-2's affinity head with
+Four models predict the same thing from different inputs: Boltz-2's affinity head with
 SMILES tokenisation, the same head with residue tokenisation, Ankh2-Ext1 + LoRA, and the
-GEMS graph network — and a four-parameter de-biased mean combines them.
+GEMS graph network. A four-parameter de-biased mean combines them.
 
 > **Fine-tuned four-model de-biased-mean fusion: r = +0.573, MAE 1.46 kcal/mol, n = 675
 > test.** Untuned: r = +0.435, MAE 1.63.
@@ -37,8 +37,8 @@ git clone https://github.com/nilsbeham/bindfuse && cd bindfuse
 python reproduce/check_thesis.py
 ```
 
-181 values, 9 tables, 4 structural checks, in a couple of seconds — **the headline number
-among them.** Standard library only: no numpy, no scipy. See
+181 values, 9 tables, 4 structural checks, in a couple of seconds, and **the headline
+number is among them.** Standard library only: no numpy, no scipy. See
 [**docs/VERIFY.md**](docs/VERIFY.md) for the value-by-value list and the tolerances, and
 [docs/COVERAGE.md](docs/COVERAGE.md) for what is deliberately *not* asserted.
 
@@ -93,7 +93,7 @@ Units throughout: 1 pAff = 1.3642 kcal/mol, and the Boltz scale is 6 − pAff.
 
 **Tier 2 has been run for all four arms.** The residue arm reproduces **bit-exactly**, the
 PLM arm matches every stored digit, GEMS matches to 2.9e-06, and the vanilla arm's scoring
-turns out to be nondeterministic — every published statistic survives to its printed
+turns out to be nondeterministic. Every published statistic survives to its printed
 precision, but that one CSV cannot be reproduced row for row, here or anywhere else.
 [**docs/RESCORE.md**](docs/RESCORE.md) has the numbers, and the two traps that would
 silently break anyone re-scoring from a published checkpoint.
@@ -116,7 +116,7 @@ access at all.**
 |---|---|
 | [`thesis.pdf`](thesis.pdf) | the submitted document; every `§` and table reference here points into it |
 | `reproduce/` | one script per numbered table; `check_thesis.py` runs them all |
-| `data/` | the tables those scripts read — `splits/dataset.csv` is one row per evaluated complex |
+| `data/` | the tables those scripts read; `splits/dataset.csv` is one row per evaluated complex |
 | `src/bindfuse/` | the pipeline as it was run, as an importable package |
 | `fusion/` | §3.11, the three combiners and the cross-arm scale conversion |
 | `analysis/` | the §4.4 confidence analysis as it was run |
@@ -135,7 +135,7 @@ which parts need a GPU.
 |---|---|
 | [VERIFY.md](docs/VERIFY.md) | what the check suite asserts, value by value, and at what tolerance |
 | [COVERAGE.md](docs/COVERAGE.md) | what is **not** asserted, and why each one cannot be |
-| [ERRATA.md](docs/ERRATA.md) | where the submitted thesis and this repository do not line up — seven entries, none of which changes a conclusion |
+| [ERRATA.md](docs/ERRATA.md) | where the submitted thesis and this repository do not line up: seven entries, none of which changes a conclusion |
 | [INSTALL.md](docs/INSTALL.md) | dependency extras, the exact environments, the projects not on PyPI |
 | [PACKAGE.md](docs/PACKAGE.md) | what `src/bindfuse/` is, what imports and what needs a GPU |
 | [RESCORE.md](docs/RESCORE.md) | tier 2: re-scoring all four arms from the released checkpoints |
