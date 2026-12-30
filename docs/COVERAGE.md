@@ -35,6 +35,7 @@ misses by 0.586) and what happens when the neighbouring checkpoint is scored ins
 | Table 4.3 | `table_4_3.py` | residue arm, four checkpoints, n = 683 and the n = 613 filtered subset |
 | Table 4.4 | `table_4_4.py` | PLM arm, two architectures × three pretraining strategies, validation and test |
 | Table 4.5 (headline) | `table_4_5.py` | four-model de-biased-mean fusion, r = +0.573, MAE 1.46 kcal/mol, and each arm alone |
+| Figure 4.7 (a), (b) | `figure_4_7.py` | the de-biased mean's Spearman rho and both statistics of the two-least-squares combiner, via `fusion/peptide_ensemble.py` |
 | Table 4.5, last row | `table_4_5_interface.py` | the interface-and-size-controlled correlation, +0.147 untuned and +0.375 fine-tuned, against a **reconstructed** interface-residue count (see below) |
 | Table 4.5 (both columns) | `table_4_5_untuned.py` | untuned and fine-tuned fusion: test r, MAE, R², spread ratio, MW-controlled r (10 of 12 printed values; the ligand-count + interface-controlled row is not asserted, see below) |
 | Table A.2 | `table_a2.py` | PPIKB Pose C stratified by peptide length and topology |
@@ -54,7 +55,7 @@ misses by 0.586) and what happens when the neighbouring checkpoint is scored ins
 | Table A.5 | PPISeq reproduction. The comparison table ships as `src/bindfuse/arms/plm/ppiseq_repro/`, but the published side of the comparison is a third party's number, not ours to recompute. |
 | Table A.6 | PLM 5-fold cross-validation. `data/predictions/plm/CV_SUMMARY.txt` and the pooled predictions ship, and `arms/plm/tools/summarize_cv.py` regenerates them, but its bootstrap CI does not match the interval printed in the thesis: pooled raw *r* [+0.3702, +0.6310] in `CV_SUMMARY.txt` against a printed [+0.368, +0.632]. |
 | Tables A.1, A.3, A.4 | Presentational re-cuts of data already asserted elsewhere (A.1 of Table 4.2's arena, A.3 of the split sizes, A.4 of Tables 4.3 and 4.5). Adding checks here would restate passing assertions rather than add coverage. |
-| Figures 4.1 to 4.7 | Scatter and curve plots of series that are themselves asserted. `data/selection/*_val_by_epoch.csv` is the series behind Figure 4.6 and is checked by `check_selection.py`; the rest are visual renderings of checked numbers, with one exception: of Figure 4.7, only panel (a)'s Pearson *r* is asserted (by `table_4_5.py`); its Spearman ρ, combiners 2 and 3 (b, c) and the filtered-set panels (d to f, n = 605) are not. No figure is checked pixel-wise. |
+| Figures 4.1 to 4.6; Figure 4.7 (c) to (f) | Scatter and curve plots of series that are themselves asserted. `data/selection/*_val_by_epoch.csv` is the series behind Figure 4.6 and is checked by `check_selection.py`. Of Figure 4.7, panels (a) and (b) are now asserted by `figure_4_7.py`; panel (c) is the MLP combiner, which trains with Adam and selects hyperparameters by cross-validation, so a fixed expected value would assert the environment rather than the method; panels (d) to (f) use the filtered subset (n = 605) whose membership is in no released file. No figure is checked pixel-wise. |
 
 ## What a failure means
 
