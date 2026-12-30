@@ -1,5 +1,11 @@
 name: thesis numbers
 
+# Nothing is installed here on purpose: README.md states the check suite needs the standard
+# library alone and pyproject.toml declares dependencies = []. Anything new under reproduce/
+# must hold to that. To test it, make numpy unimportable and rerun:
+#   D=$(mktemp -d); echo 'raise ImportError' > "$D/numpy.py"
+#   PYTHONPATH=$D python3 reproduce/check_thesis.py
+
 on:
   push:
   pull_request:
